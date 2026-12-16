@@ -1,0 +1,692 @@
+/* =========================================================
+   LINCE CARROS E MOTOS - FRONT-END
+   Mesmo esquema do app de caminhões: login por código de acesso,
+   fila offline (IndexedDB) e envio em 2º plano.
+   As chaves de armazenamento são PRÓPRIAS deste app (lince_cm_...),
+   para não misturar com o app de caminhões se os dois ficarem no mesmo site.
+   ========================================================= */
+
+const API_URL = "COLE_AQUI_A_URL_DO_APPS_SCRIPT"; // termina em /exec
+const APP_VERSAO = "1.0";
+const APP_BUILD = "cm-v1";
+
+// ---------- REGRAS (ajuste aqui) ----------
+const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
+const ALERTA_RODIZIO_KM = 1000;                        // amarelo quando faltar até X km para o rodízio (carros)
+const SUGESTAO_OLEO_KM = { MOTO: 1000, CARRO: 10000 }; // botão "KM atual + X" ao digitar a próxima troca
+const SUGESTAO_RODIZIO_KM = 10000;
+const VIDA_PNEU_MOTO_KM = { dianteiro: 18000, traseiro: 12000 }; // vida estimada de cada pneu da moto
+const SALTO_KM_MAX = { MOTO: 3000, CARRO: 5000 };      // KM subiu mais que isso desde o último: pede confirmação
+const ELETRICO = /\bEV\b|EL[EÉ]TRIC/i;                 // modelo com EV/ELÉTRICO: não tem troca de óleo
+function ehEletrico(v) { return ELETRICO.test(String((v && v.modelo) || '')); }
+
+const ITENS = {
+    MOTO: { ok: "TODOS OS ITENS ESTÃO NA MOTO", lista: ["2 ANTENAS CORTA PIPA", "2 RETROVISORES", "BUZINA", "LUZ DIANTEIRA", "LUZ DE FREIO", "PROTETOR DE PERNA", "SETAS LIGADAS PARA DIREITA E ESQUERDA"] },
+    CARRO: { ok: "TODOS OS ITENS ESTÃO NO CARRO", lista: ["LUZ DE FREIO", "LUZ DE ALERTA E SETAS", "BUZINA", "LUZ DE RÉ", "STEP", "FREIO DE MÃO", "CINTO DE SEGURANÇA", "PNEUS CALIBRADOS"] }
+};
+const ESTADOS_PNEU = [
+    { v: "NOVO", t: "Novo", c: "v-novo" },
+    { v: "USADO - BOAS CONDIÇÕES", t: "Usado em boas condições", c: "v-boas" },
+    { v: "USADO - MÁS CONDIÇÕES (CARECA)", t: "Usado em más condições (careca)", c: "v-mas" }
+];
+const PNEUS_CARRO = [ { id: "dm", n: "Dianteiro Motorista" }, { id: "dp", n: "Dianteiro Passageiro" }, { id: "tm", n: "Traseiro Motorista" }, { id: "tp", n: "Traseiro Passageiro" } ];
+
+const CHAVE_USER = 'lince_cm_user', CHAVE_BD = 'lince_cm_bd', CHAVE_VERSAO = 'lince_cm_versao', FILA_LS = 'lince_cm_fila', NOME_IDB = 'lince_cm_app';
+
+window.frota = {}; window.listaMotoristas = []; window.historicoChecklist = []; window.usuarioLogado = "";
+let isSyncing = false;
+
+/* =========================================================
+   UTILITÁRIOS
+   ========================================================= */
+function escHtml(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function numKm(v) { let n = parseFloat(String(v == null ? "" : v).replace(/[^\d.,-]/g, '').replace(',', '.')); return isNaN(n) ? 0 : n; }
+function fmtKm(n) { return Math.round(n).toLocaleString('pt-BR'); }
+function chaveMesDe(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }
+function hojeISO() { let n = new Date(); return new Date(n.getTime() - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+function dataBR(iso) { let p = String(iso || "").slice(0, 10).split('-'); return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : ""; }
+function nomeMotorista(m) { let s = String(m || ""); return s.includes(' - ') ? s.split(' - ').slice(1).join(' - ') : s; }
+function inicioDaSemana() { let a = new Date(); let i = new Date(a.getFullYear(), a.getMonth(), a.getDate() - a.getDay()); i.setHours(0, 0, 0, 0); return i; }
+function lerData(s) {
+    s = String(s || "");
+    if (s.includes('/')) { let p = s.split(' ')[0].split('/'); return new Date(p[2], p[1] - 1, p[0]); }
+    let d = new Date(s); return isNaN(d) ? null : d;
+}
+function feitoNaSemana(placa) { let ini = inicioDaSemana(); return window.historicoChecklist.some(h => String(h.placa).toUpperCase() === placa && (lerData(h.data) || 0) >= ini); }
+function emBreve() { mostrarToast("<i class='ph ph-clock'></i> Este módulo vem na próxima etapa", "#1e40af"); }
+
+function mostrarToast(msg, cor = "#1f2937") {
+    let t = document.getElementById("toast-lince");
+    if (!t) { t = document.createElement("div"); t.id = "toast-lince"; document.body.appendChild(t); }
+    t.style.cssText = `visibility: visible; min-width: 250px; background-color: ${cor}; color: #fff; text-align: center; border-radius: 30px; padding: 14px; position: fixed; z-index: 10000; left: 50%; bottom: 80px; transform: translateX(-50%); font-size: 14px; font-weight: 600; box-shadow: 0px 8px 20px rgba(0,0,0,0.3); transition: opacity 0.3s; opacity: 1;`;
+    t.innerHTML = msg;
+    clearTimeout(t._timer); t._timer = setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.style.visibility = 'hidden', 300); }, 3000);
+}
+
+// Situação de um prazo em KM (óleo / rodízio)
+function situacaoPrazo(kmPrazo, kmAtual, alerta) {
+    if (!kmPrazo) return { cor: "cinza", txt: "Sem KM cadastrado", falta: null };
+    let f = kmPrazo - kmAtual;
+    if (f === 0) return { cor: "verm", txt: "VENCIDO (chegou no KM)", falta: 0 };
+    if (f < 0) return { cor: "verm", txt: `VENCIDO há ${fmtKm(-f)} km`, falta: f };
+    if (f <= alerta) return { cor: "amar", txt: `Faltam ${fmtKm(f)} km`, falta: f };
+    return { cor: "verde", txt: `Faltam ${fmtKm(f)} km`, falta: f };
+}
+
+/* =========================================================
+   CACHE LOCAL E FILA OFFLINE (IndexedDB)
+   ========================================================= */
+function salvarCacheLocal() {
+    try { localStorage.setItem(CHAVE_BD, JSON.stringify({ sucesso: true, frota: window.frota, motoristas: window.listaMotoristas, historico: window.historicoChecklist, versao_backend: window.versaoServidor || "" })); }
+    catch (e) { console.warn("Cache local não salvo:", e); }
+}
+
+window.filaCache = [];
+let dbFilaPromise = null, filaUsandoLocalStorage = false;
+function abrirDBFila() {
+    if (dbFilaPromise) return dbFilaPromise;
+    dbFilaPromise = new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) { reject(new Error('IndexedDB indisponível')); return; }
+        let req = indexedDB.open(NOME_IDB, 1);
+        req.onupgradeneeded = () => { let db = req.result; if (!db.objectStoreNames.contains('fila')) db.createObjectStore('fila', { keyPath: '_localId' }); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+        req.onblocked = () => reject(new Error('IndexedDB bloqueado'));
+    });
+    dbFilaPromise.catch(() => { dbFilaPromise = null; });
+    return dbFilaPromise;
+}
+function txFila(modo, acao) {
+    return abrirDBFila().then(db => new Promise((resolve, reject) => {
+        let tx = db.transaction('fila', modo), st = tx.objectStore('fila'), resultado;
+        let r = acao(st); if (r) r.onsuccess = () => { resultado = r.result; };
+        tx.oncomplete = () => resolve(resultado);
+        tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error || new Error('Gravação cancelada'));
+    }));
+}
+function lerFilaLS() { try { return JSON.parse(localStorage.getItem(FILA_LS)) || []; } catch (e) { return []; } }
+const ordenarFila = arr => arr.sort((a, b) => (a._ordem || 0) - (b._ordem || 0));
+async function carregarFila() {
+    if (filaUsandoLocalStorage) { window.filaCache = ordenarFila(lerFilaLS()); return window.filaCache; }
+    try { window.filaCache = ordenarFila(await txFila('readonly', st => st.getAll()) || []); }
+    catch (e) { filaUsandoLocalStorage = true; window.filaCache = ordenarFila(lerFilaLS()); }
+    return window.filaCache;
+}
+async function iniciarFila() {
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    await carregarFila(); atualizarBotaoSyncManual();
+}
+// true só quando o envio está gravado com segurança no aparelho
+async function adicionarNaFila(payload) {
+    payload._localId = Date.now() + Math.random().toString(36).substr(2, 5);
+    payload._ordem = Date.now() + Math.random();
+    if (!payload.id_transacao) payload.id_transacao = payload._localId;
+    let gravou = false;
+    if (!filaUsandoLocalStorage) { try { await txFila('readwrite', st => st.put(payload)); gravou = true; } catch (e) { console.error(e); } }
+    if (!gravou) { try { let f = lerFilaLS(); f.push(payload); localStorage.setItem(FILA_LS, JSON.stringify(f)); gravou = true; filaUsandoLocalStorage = true; } catch (e) { console.error(e); } }
+    if (!gravou) {
+        Swal.fire({ icon: "error", title: "NÃO FOI SALVO!", html: "O celular está sem espaço para guardar este checklist.<br><br><b>Não feche esta tela.</b> Conecte-se à internet ou libere espaço e tente de novo.", confirmButtonColor: "#1a4d2e" });
+        return false;
+    }
+    await carregarFila(); atualizarBotaoSyncManual(); sincronizarSegundoPlano(false);
+    return true;
+}
+async function removerDaFila(localId) {
+    if (filaUsandoLocalStorage) localStorage.setItem(FILA_LS, JSON.stringify(lerFilaLS().filter(i => i._localId !== localId)));
+    else await txFila('readwrite', st => st.delete(localId));
+    await carregarFila();
+}
+function qtdPendencias() { return window.filaCache.length; }
+
+/* =========================================================
+   SESSÃO E COMUNICAÇÃO
+   ========================================================= */
+function lerSessao() { try { return JSON.parse(localStorage.getItem(CHAVE_USER)) || null; } catch (e) { return null; } }
+function tokenAtual() { let s = lerSessao(); return s && s.t ? s.t : ""; }
+let avisouSessaoExpirada = false;
+
+async function chamarAPI(payload) {
+    let corpo = Object.assign({}, payload); delete corpo._localId; delete corpo._ordem;
+    if (corpo.acao !== 'login') corpo.token = tokenAtual();
+    let resp = await fetch(API_URL, { method: 'POST', body: JSON.stringify(corpo), headers: { "Content-Type": "text/plain;charset=utf-8" } });
+    let json = await resp.json();
+    if (json && json.sessao_invalida) tratarSessaoInvalida();
+    return json;
+}
+function tratarSessaoInvalida() {
+    let s = lerSessao(); if (s) { delete s.t; localStorage.setItem(CHAVE_USER, JSON.stringify(s)); }
+    atualizarStatusConexao();
+    if (avisouSessaoExpirada) return; avisouSessaoExpirada = true;
+    let pend = qtdPendencias();
+    Swal.fire({ icon: "warning", title: "Entre novamente", html: "Seu acesso expirou." + (pend ? `<br><br>Os <b>${pend} checklist(s)</b> continuam guardados no celular e serão enviados assim que você entrar.` : ""), showCancelButton: true, confirmButtonText: "Entrar agora", cancelButtonText: "Depois", confirmButtonColor: "#1a4d2e" })
+        .then(r => { if (r.isConfirmed) irParaLogin(); });
+}
+function irParaLogin() {
+    let s = lerSessao(); esconderTodasTelas();
+    document.getElementById('campo-usuario').value = (s && s.u) || window.usuarioLogado || '';
+    document.getElementById('campo-senha').value = '';
+    document.getElementById('tela-login').style.display = 'flex';
+}
+
+function atualizarBotaoSyncManual() {
+    let pend = qtdPendencias(), btn = document.getElementById('btn-sync-manual');
+    if (btn && !btn.disabled) {
+        if (pend > 0) { btn.innerHTML = `<i class="ph ph-warning-circle"></i> Enviando ${pend} pendência(s)...`; btn.style.color = "#d97706"; btn.style.borderColor = "#d97706"; btn.style.backgroundColor = "#fffbeb"; }
+        else { btn.innerHTML = `<i class="ph ph-arrows-clockwise"></i> Sincronizar Dados`; btn.style.color = "var(--primary-color)"; btn.style.borderColor = "var(--primary-color)"; btn.style.backgroundColor = "transparent"; }
+    }
+    atualizarStatusConexao();
+}
+function atualizarStatusConexao() {
+    let pend = qtdPendencias(), semSessao = lerSessao() && !tokenAtual();
+    let classe = !navigator.onLine || semSessao ? "offline" : (pend > 0 ? "pendente" : "online");
+    let txt = !navigator.onLine ? ("Offline" + (pend > 0 ? " · " + pend : "")) : (semSessao ? "Entrar de novo" : (pend > 0 ? pend + (pend > 1 ? " pendentes" : " pendente") : "Online"));
+    document.querySelectorAll('.status-conexao').forEach(el => { el.className = "status-conexao " + classe; el.textContent = txt; });
+}
+
+async function sincronizarSegundoPlano(manual = false) {
+    if (!navigator.onLine) { if (manual) mostrarToast("<i class='ph ph-wifi-x'></i> Sem conexão à internet", "#dc2626"); return; }
+    if (isSyncing) { if (manual) mostrarToast("<i class='ph ph-spinner ph-spin'></i> Sincronização em andamento...", "#d97706"); return; }
+    if (!tokenAtual()) { if (manual) { avisouSessaoExpirada = false; tratarSessaoInvalida(); } return; }
+    isSyncing = true;
+    let fila = [...(await carregarFila())], processouAlgo = false;
+    if (fila.length === 0) {
+        isSyncing = false;
+        if (manual) { mostrarToast("<i class='ph ph-check-circle'></i> Tudo já está atualizado!", "#059669"); recarregarDadosSilenciosamente(true); }
+        atualizarBotaoSyncManual(); return;
+    }
+    if (manual) mostrarToast(`<i class='ph ph-arrows-clockwise'></i> Enviando ${fila.length} checklist(s)...`, "#d97706");
+    for (let item of fila) {
+        try {
+            let res;
+            try { res = await chamarAPI(item); }
+            catch (e) { if (e instanceof SyntaxError) { if (manual) Swal.fire("Erro no servidor", "O Google não retornou uma resposta válida. Tentaremos de novo mais tarde.", "error"); break; } throw e; }
+            if (res.sessao_invalida) break;
+            if (res.erro) { console.error("Erro do servidor:", res.erro); if (manual) Swal.fire("Erro na Planilha", escHtml(res.erro), "error"); continue; } // NÃO apaga: tenta de novo depois
+            if (res.sucesso) {
+                await removerDaFila(item._localId); processouAlgo = true; atualizarBotaoSyncManual();
+                let v = window.frota[item.placa]; if (v && res.mes_foto) v.mes_foto = res.mes_foto;
+            }
+        } catch (e) {
+            console.error("Erro de comunicação:", e);
+            if (manual) Swal.fire("Erro de Conexão", "Sinal instável. Os checklists estão seguros no celular e serão enviados depois.", "warning");
+            break;
+        }
+    }
+    await carregarFila(); atualizarBotaoSyncManual();
+    if (processouAlgo) {
+        if (qtdPendencias() === 0) mostrarToast("<i class='ph ph-check-circle'></i> Tudo enviado!", "#059669");
+        else mostrarToast(`<i class='ph ph-warning'></i> Restam ${qtdPendencias()} aguardando rede`, "#dc2626");
+        recarregarDadosSilenciosamente();
+    }
+    isSyncing = false;
+    if (navigator.onLine && tokenAtual() && window.filaCache.some(i => !fila.some(f => f._localId === i._localId))) sincronizarSegundoPlano(false);
+}
+async function forcarSincronizacaoManual() {
+    let btn = document.getElementById('btn-sync-manual');
+    if (btn) { btn.innerHTML = "<i class='ph ph-spinner ph-spin'></i> Sincronizando..."; btn.disabled = true; }
+    try { await sincronizarSegundoPlano(true); } finally { if (btn) btn.disabled = false; atualizarBotaoSyncManual(); }
+}
+setInterval(() => sincronizarSegundoPlano(false), 30000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === 'visible') sincronizarSegundoPlano(false); });
+window.addEventListener("online", () => { atualizarStatusConexao(); sincronizarSegundoPlano(false); });
+window.addEventListener("offline", atualizarStatusConexao);
+
+function atualizarVariaveisGlobais(res) {
+    window.frota = res.frota || window.frota;
+    window.listaMotoristas = res.motoristas || [];
+    window.historicoChecklist = res.historico || [];
+    window.versaoServidor = res.versao_backend || window.versaoServidor || '';
+    mostrarVersoes();
+    renderizarMeusVeiculos();
+    if (document.getElementById('tela-placas').style.display === 'flex') renderizarPlacas();
+}
+let dadosAguardandoTela = null;
+async function recarregarDadosSilenciosamente(forcar = false) {
+    if (!tokenAtual()) return;
+    try {
+        let res = await chamarAPI({ acao: 'buscar_inicial', forcar: forcar === true });
+        if (qtdPendencias() > 0) return; // ainda há checklist a enviar: os dados locais estão mais novos
+        if (res.sucesso) {
+            try { localStorage.setItem(CHAVE_BD, JSON.stringify(res)); } catch (e) {}
+            if (document.getElementById('tela-checklist').style.display === 'flex') { dadosAguardandoTela = res; return; } // não apaga o formulário aberto
+            atualizarVariaveisGlobais(res);
+        }
+    } catch (e) {}
+}
+function aplicarDadosAguardando() { let d = dadosAguardandoTela; dadosAguardandoTela = null; if (d && qtdPendencias() === 0) atualizarVariaveisGlobais(d); }
+function mostrarVersoes() { let el = document.getElementById('versao-app'); if (el) el.textContent = `App ${APP_VERSAO} (${APP_BUILD})` + (window.versaoServidor ? ` · Servidor ${window.versaoServidor}` : ''); }
+
+window.onload = function() {
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.error("Service Worker:", e));
+    if (localStorage.getItem(CHAVE_VERSAO) !== APP_VERSAO) { localStorage.removeItem(CHAVE_BD); localStorage.setItem(CHAVE_VERSAO, APP_VERSAO); }
+    let bd = localStorage.getItem(CHAVE_BD);
+    if (bd) { try { atualizarVariaveisGlobais(JSON.parse(bd)); } catch (e) {} }
+    let s = lerSessao();
+    if (s && s.u) { window.usuarioLogado = s.u; esconderTodasTelas(); document.getElementById('tela-menu').style.display = 'flex'; renderizarMeusVeiculos(); }
+    mostrarVersoes();
+    ['input', 'change'].forEach(ev => document.getElementById('form-checklist').addEventListener(ev, () => { if (F) F.alterado = true; }));
+    iniciarFila().then(() => { atualizarStatusConexao(); if (tokenAtual()) { recarregarDadosSilenciosamente(); sincronizarSegundoPlano(false); } });
+};
+
+async function fazerLogin() {
+    let u = document.getElementById('campo-usuario').value.trim(), s = document.getElementById('campo-senha').value, msg = document.getElementById('mensagem-erro'), btn = document.getElementById('btn-login');
+    if (!u || !s) { msg.innerHTML = "<i class='ph ph-warning'></i> Preencha usuário e senha!"; msg.style.display = 'block'; return; }
+    if (!navigator.onLine) { msg.innerHTML = "<i class='ph ph-wifi-x'></i> Para entrar é preciso internet."; msg.style.display = 'block'; return; }
+    btn.innerHTML = "<i class='ph ph-spinner ph-spin'></i> Entrando..."; btn.disabled = true; msg.style.display = 'none';
+    try {
+        let r1 = await chamarAPI({ acao: 'login', usuario: u, senha: s });
+        if (r1.sucesso && r1.token) {
+            window.usuarioLogado = r1.usuario || u;
+            localStorage.setItem(CHAVE_USER, JSON.stringify({ u: window.usuarioLogado, t: r1.token, perfil: r1.perfil || "" }));
+            avisouSessaoExpirada = false; document.getElementById('campo-senha').value = '';
+            let r2 = await chamarAPI({ acao: 'buscar_inicial' });
+            if (r2.sucesso) {
+                atualizarVariaveisGlobais(r2); try { localStorage.setItem(CHAVE_BD, JSON.stringify(r2)); } catch (e) {}
+                esconderTodasTelas(); document.getElementById('tela-menu').style.display = 'flex'; renderizarMeusVeiculos();
+            } else { msg.innerHTML = "<i class='ph ph-x-circle'></i> Erro: " + escHtml(r2.erro); msg.style.display = 'block'; }
+            sincronizarSegundoPlano(false);
+        } else { msg.innerHTML = "<i class='ph ph-x-circle'></i> " + escHtml(r1.erro || "Usuário ou senha incorretos!"); msg.style.display = 'block'; }
+    } catch (e) { msg.innerHTML = "<i class='ph ph-wifi-x'></i> Erro de comunicação."; msg.style.display = 'block'; console.error(e); }
+    btn.innerHTML = "<i class='ph ph-sign-in'></i> Entrar"; btn.disabled = false; atualizarStatusConexao();
+}
+function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
+async function sairDaConta() {
+    let pend = qtdPendencias();
+    if (pend > 0) {
+        let r = await Swal.fire({ icon: "warning", title: "Há envios pendentes", html: `Existem <b>${pend}</b> checklist(s) ainda não enviados.<br><br>Eles continuam guardados neste celular e serão enviados quando alguém entrar novamente.`, showCancelButton: true, confirmButtonText: "Sair mesmo assim", cancelButtonText: "Ficar", confirmButtonColor: "#dc2626" });
+        if (!r.isConfirmed) return;
+    }
+    if (tokenAtual() && navigator.onLine) chamarAPI({ acao: 'logout' }).catch(() => {});
+    localStorage.removeItem(CHAVE_USER); window.usuarioLogado = ""; esconderTodasTelas();
+    document.getElementById('campo-senha').value = ''; document.getElementById('tela-login').style.display = 'flex'; atualizarStatusConexao();
+}
+function voltarParaMenu() { aplicarDadosAguardando(); esconderTodasTelas(); document.getElementById('tela-menu').style.display = 'flex'; renderizarMeusVeiculos(); atualizarBotaoSyncManual(); }
+function voltarParaPlacas() { aplicarDadosAguardando(); esconderTodasTelas(); document.getElementById('tela-placas').style.display = 'flex'; renderizarPlacas(); }
+function abrirListaPlacas() { document.getElementById('busca-placa').value = ''; voltarParaPlacas(); }
+
+/* =========================================================
+   SEUS VEÍCULOS (login = código do motorista: "216" -> "216 - Elder")
+   ========================================================= */
+function meusVeiculos() {
+    let u = String(window.usuarioLogado || "").trim().toUpperCase(); if (!u) return [];
+    return Object.values(window.frota).filter(v => String(v.motorista || "").split('-')[0].trim().toUpperCase() === u).map(v => v.placa).sort();
+}
+function renderizarMeusVeiculos() {
+    let alvo = document.getElementById('menu-meus-veiculos'); if (!alvo) return;
+    alvo.innerHTML = meusVeiculos().map(p => {
+        let v = window.frota[p], feito = feitoNaSemana(p), oleo = ehEletrico(v) ? { cor: 'verde', txt: 'elétrico, sem troca' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[v.tipo]);
+        let ult = v.ultimo && v.ultimo.data ? "Último checklist: " + dataBR(String(v.ultimo.data).slice(0, 10)) : "Nenhum checklist ainda";
+        return `<button type="button" class="card-meu${feito ? ' feito' : ''}" onclick="selecionarPlaca('${escHtml(p)}')"><span class="tile-icone"><i class="ph ${v.tipo === 'MOTO' ? 'ph-motorcycle' : 'ph-car'}"></i></span><span class="card-meu-info"><small>${v.tipo === 'MOTO' ? 'Sua moto' : 'Seu carro'}${feito ? ' · <span style="display:inline;color:#15803d">feito nesta semana ✓</span>' : ''}</small><b>${escHtml(p)}</b><span><i class="dot ${oleo.cor}" style="display:inline-block; margin-right:4px;"></i>Óleo: ${escHtml(oleo.txt)} · ${ult}</span></span><i class="ph ph-caret-right seta"></i></button>`;
+    }).join('');
+}
+
+/* =========================================================
+   TELA DE PLACAS
+   ========================================================= */
+function htmlPlaca(placa) {
+    let p = escHtml(placa), v = window.frota[placa] || {}, oleo = ehEletrico(v) ? { cor: 'verde' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[v.tipo] || 300);
+    let mot = nomeMotorista(v.motorista) || "Sem motorista";
+    return `<div class="placa-wrap" data-placa="${p}"><button type="button" class="placa-mercosul${placa.length > 7 ? ' placa-longa' : ''}" onclick="selecionarPlaca('${p}')" aria-label="Placa ${p}"><span class="placa-faixa"><span class="placa-pais">BRASIL</span><span class="placa-bandeira"></span></span><span class="placa-corpo"><span class="placa-br">BR</span><span class="placa-num">${p}</span></span></button><div class="placa-check" id="check-${p}" style="display:${feitoNaSemana(placa) ? 'flex' : 'none'}"><i class="ph-fill ph-check-circle" style="color:#10b981;"></i></div><div class="placa-legenda"><i class="dot ${oleo.cor}"></i><span>${escHtml(mot)}</span></div></div>`;
+}
+function renderizarPlacas() {
+    let alvo = document.getElementById('secoes-placas'); if (!alvo) return;
+    let busca = (document.getElementById('busca-placa').value || "").trim().toUpperCase().replace(/[^A-Z0-9 ]/g, '');
+    let passa = p => { if (!busca) return true; let v = window.frota[p]; return p.includes(busca.replace(/ /g, '')) || String(v.motorista || "").toUpperCase().includes(busca); };
+    let todas = Object.keys(window.frota).filter(passa).sort();
+    let meus = meusVeiculos().filter(passa);
+    let secoes = [
+        { titulo: 'Seu veículo', icone: 'ph-user-circle', placas: meus },
+        { titulo: 'Motos', icone: 'ph-motorcycle', placas: todas.filter(p => window.frota[p].tipo === 'MOTO' && !meus.includes(p)) },
+        { titulo: 'Carros', icone: 'ph-car', placas: todas.filter(p => window.frota[p].tipo === 'CARRO' && !meus.includes(p)) }
+    ].filter(s => s.placas.length);
+    if (!Object.keys(window.frota).length) { alvo.innerHTML = `<p class="sem-resultado"><i class="ph ph-spinner ph-spin"></i> Carregando veículos... toque em <b>Online</b> no topo para sincronizar.</p>`; return; }
+    alvo.innerHTML = secoes.length ? secoes.map((s, i) => `<h3 class="card-titulo titulo-secao-placa"${i === 0 ? ' style="margin-top:10px !important;"' : ''}><i class="ph ${s.icone}"></i> ${s.titulo} <small style="color:var(--text-muted); font-weight:600;">(${s.placas.length})</small></h3><div class="grid-placas">${s.placas.map(htmlPlaca).join('')}</div>`).join('')
+        : `<p class="sem-resultado">Nenhum veículo encontrado para "${escHtml(busca)}".</p>`;
+}
+
+/* =========================================================
+   CHECKLIST - ESTADO DO FORMULÁRIO
+   ========================================================= */
+let F = null; // estado do checklist aberto
+let b64Lateral = "", b64Traseira = "";
+
+async function selecionarPlaca(placa) {
+    let v = window.frota[placa]; if (!v) { Swal.fire("Atenção", "Veículo não encontrado!", "warning"); return; }
+    if (feitoNaSemana(placa)) {
+        let r = await Swal.fire({ title: 'Atenção!', html: `O checklist da placa <b>${escHtml(placa)}</b> JÁ FOI FEITO nesta semana.<br><br>Deseja preencher um NOVO?`, icon: 'warning', showCancelButton: true, confirmButtonColor: '#1a4d2e', cancelButtonColor: '#d33', confirmButtonText: 'Sim', cancelButtonText: 'Não' });
+        if (!r.isConfirmed) return;
+    }
+    F = { placa, v, tipo: v.tipo, primeiro: !v.ultimo, kmBase: numKm(v.km_atual), alterado: false,
+          oleo: { base: numKm(v.km_oleo), escolha: "", km: "", aberto: false },
+          rodizio: { base: numKm(v.km_rodizio), escolha: "", km: "", aberto: false },
+          pneus: {} };
+    if (F.tipo === 'MOTO') ['dianteiro', 'traseiro'].forEach(pos => { let b = v[pos === 'dianteiro' ? 'pneu_d' : 'pneu_t'] || {}; F.pneus[pos] = { baseKm: numKm(b.km), baseData: b.data || "", estado: null, tocado: false, troca: true, trocaKm: "", trocaData: hojeISO() }; });
+    else PNEUS_CARRO.forEach(p => F.pneus[p.id] = { estado: "" });
+    b64Lateral = ""; b64Traseira = "";
+
+    document.getElementById('texto-placa').innerText = placa;
+    document.getElementById('texto-modelo').innerText = v.modelo ? "· " + v.modelo : "";
+    document.getElementById('titulo-checklist').innerHTML = `<i class="ph ${F.tipo === 'MOTO' ? 'ph-motorcycle' : 'ph-car'}"></i> Checklist ${F.tipo === 'MOTO' ? 'da Moto' : 'do Carro'}`;
+    montarFormulario();
+    esconderTodasTelas(); document.getElementById('tela-checklist').style.display = 'flex';
+}
+
+async function sairDoChecklist(destino) {
+    if (F && F.alterado) {
+        let r = await Swal.fire({ icon: 'question', title: 'Sair sem enviar?', text: 'O que foi preenchido neste checklist será perdido.', showCancelButton: true, confirmButtonText: 'Sair', cancelButtonText: 'Continuar preenchendo', confirmButtonColor: '#dc2626' });
+        if (!r.isConfirmed) return;
+    }
+    F = null; destino();
+}
+
+// KM usado nos cálculos: o digitado (se válido) ou o último da base
+function kmReferencia() { let k = numKm(document.getElementById('chk-km') && document.getElementById('chk-km').value); return k && k >= F.kmBase ? k : F.kmBase; }
+
+function montarFormulario() {
+    let v = F.v, it = ITENS[F.tipo], mes = chaveMesDe(new Date()), fotosOk = v.mes_foto === mes;
+    let opMot = [...new Set([...(window.listaMotoristas || []), v.motorista].filter(Boolean))].sort().map(m => `<option value="${escHtml(m)}"${m === v.motorista ? ' selected' : ''}>${escHtml(m)}</option>`).join('');
+    let itensHtml = `<label class="linha-check"><input type="checkbox" name="chk-itens" value="${it.ok}" onchange="marcarItem(this)"> ${it.ok}</label>` +
+        it.lista.map(x => `<label class="linha-check"><input type="checkbox" name="chk-itens" value="${x}" onchange="marcarItem(this)"> ${x}</label>`).join('') +
+        `<label class="linha-check"><input type="checkbox" name="chk-itens" value="OUTRO" onchange="marcarItem(this)"> Outro...</label><input type="text" id="chk-itens-outro" class="input-campo" placeholder="Descreva o item..." style="display:none; margin-top:5px;">`;
+    let pneusHtml = F.tipo === 'MOTO'
+        ? `<div id="pneu-dianteiro"></div><div id="pneu-traseiro"></div>`
+        : `<div class="todos-pneus">Marcar todos: ${ESTADOS_PNEU.map((e, i) => `<button type="button" onclick="marcarTodosPneus(${i})">${['Novos', 'Boas', 'Careca'][i]}</button>`).join('')}</div>${PNEUS_CARRO.map(p => `<div id="pneu-${p.id}"></div>`).join('')}`;
+    let fotoBloco = (id, rotulo) => `<label class="info-label" style="font-size:12px; margin-top:10px;">Foto ${rotulo}: <span class="obrig">*</span></label><div class="foto-acoes"><button type="button" class="btn-foto" onclick="abrirCamera('${id}')"><i class="ph ph-camera"></i> Tirar Foto</button><button type="button" class="btn-foto sec" onclick="document.getElementById('${id}-input').click()"><i class="ph ph-image"></i> Galeria</button></div><input type="file" id="${id}-input" accept="image/*" style="display:none;" onchange="processarFoto(this, '${id}')"><img id="${id}" class="foto-preview">`;
+
+    document.getElementById('form-checklist').innerHTML = `
+    <div class="card">
+        <h3 class="card-titulo"><i class="ph ph-clipboard-text"></i> Dados</h3>
+        <label class="info-label">Motorista: <span class="obrig">*</span></label>
+        <select id="chk-motorista" class="input-campo" onfocus="this.dataset.anterior=this.value" onchange="verificarNovoMotorista(this)"><option value="">Selecione o Motorista...</option>${opMot}<option value="NOVO" style="font-weight:bold;">➕ OUTRO (Adicionar Novo)</option></select>
+        <label class="info-label">KM Atual (Painel): <span class="obrig">*</span></label>
+        <input type="number" inputmode="numeric" id="chk-km" class="input-campo" placeholder="${F.kmBase ? 'Mínimo ' + fmtKm(F.kmBase) : 'Ex: 45000'}" oninput="aoDigitarKm()" onblur="validarKmCampo(true)">
+        <p class="dica-campo">Último KM registrado: <b>${F.kmBase ? fmtKm(F.kmBase) : '—'}</b>${v.ultimo && v.ultimo.data ? ' · último checklist em ' + dataBR(String(v.ultimo.data).slice(0, 10)) : ''}</p>
+        <p class="erro-campo" id="km-erro"></p><p class="aviso-campo" id="km-aviso"></p>
+    </div>
+    <div class="card" id="card-itens">
+        <h3 class="card-titulo"><i class="ph ph-list-checks"></i> Itens</h3>
+        <div class="grupo-checkbox" style="margin-bottom:0;"><div class="titulo-grupo-chk">INFORME OS ITENS QUE NÃO ESTÃO PRESENTES / FUNCIONANDO ${F.tipo === 'MOTO' ? 'NA MOTO' : 'NO CARRO'} <span class="obrig">*</span></div>${itensHtml}</div>
+    </div>
+    <div class="card">
+        <h3 class="card-titulo"><i class="ph ph-drop"></i> Troca de Óleo</h3>
+        <div id="bloco-oleo"></div>
+    </div>
+    <div class="card">
+        <h3 class="card-titulo"><i class="ph ph-tire"></i> Pneus</h3>
+        ${pneusHtml}
+        ${F.tipo === 'CARRO' ? `<h3 class="card-titulo" style="margin-top:8px;"><i class="ph ph-arrows-clockwise"></i> Rodízio dos Pneus</h3><div id="bloco-rodizio"></div>` : ''}
+    </div>
+    <div class="card" id="card-fotos">
+        <h3 class="card-titulo"><i class="ph ph-camera"></i> Fotos do Mês</h3>
+        ${fotosOk ? `<p style="color:#10b981; font-weight:700; text-align:center; margin:0;"><i class="ph ph-check-circle"></i> Fotos deste mês já foram enviadas!</p>` : `<p class="dica-campo" style="margin:0 0 4px;">Uma vez por mês: lateral e traseira ${F.tipo === 'MOTO' ? 'da moto' : 'do carro'}.</p>${fotoBloco('preview-lat', 'Lateral')}${fotoBloco('preview-tras', 'Traseira')}`}
+    </div>
+    <div class="card">
+        <h3 class="card-titulo"><i class="ph ph-chat-text"></i> Observação Geral</h3>
+        <textarea id="chk-obs" class="input-campo" rows="3" placeholder="Algo mais que o gestor precisa saber? (opcional)" style="margin-bottom:0;"></textarea>
+    </div>
+    <button class="btn-principal" id="btn-enviar-chk" style="background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%); box-shadow: 0 6px 15px rgba(30, 58, 138, 0.25);" onclick="enviarChecklist()"><i class="ph ph-paper-plane-tilt"></i> Enviar Checklist</button>
+    <button class="btn-secundario" onclick="sairDoChecklist(voltarParaPlacas)">Cancelar</button>`;
+
+    renderizarDinamicos();
+}
+
+function renderizarDinamicos() {
+    if (!F) return;
+    renderPrazo('oleo');
+    if (F.tipo === 'CARRO') { renderPrazo('rodizio'); PNEUS_CARRO.forEach(p => renderPneuCarro(p.id, p.n)); }
+    else { renderPneuMoto('dianteiro'); renderPneuMoto('traseiro'); }
+}
+
+/* ---------- KM atual ---------- */
+let timerKm = null;
+function aoDigitarKm() { validarKmCampo(false); clearTimeout(timerKm); timerKm = setTimeout(renderizarDinamicos, 350); }
+function validarKmCampo(mostrarVazio) {
+    let el = document.getElementById('chk-km'), err = document.getElementById('km-erro'), av = document.getElementById('km-aviso');
+    let k = numKm(el.value); err.style.display = 'none'; av.style.display = 'none'; el.classList.remove('invalido');
+    if (!el.value) { if (mostrarVazio) { /* sem mensagem: obrigatório só no envio */ } return false; }
+    if (F.kmBase && k < F.kmBase) { err.innerHTML = `<i class="ph ph-x-circle"></i> Não pode ser menor que o último KM (${fmtKm(F.kmBase)}).`; err.style.display = 'block'; el.classList.add('invalido'); return false; }
+    if (F.kmBase && k - F.kmBase > SALTO_KM_MAX[F.tipo]) { av.innerHTML = `<i class="ph ph-warning"></i> Subiu ${fmtKm(k - F.kmBase)} km desde o último registro. Confira se digitou certo.`; av.style.display = 'block'; }
+    return true;
+}
+
+/* ---------- Itens ---------- */
+function marcarItem(ck) {
+    let ok = ITENS[F.tipo].ok, todos = document.querySelectorAll('input[name="chk-itens"]'), outro = document.getElementById('chk-itens-outro');
+    if (ck.checked && ck.value === ok) { todos.forEach(c => { if (c !== ck) c.checked = false; }); outro.style.display = 'none'; outro.value = ''; }
+    else if (ck.checked) { todos.forEach(c => { if (c.value === ok) c.checked = false; }); }
+    if (ck.value === 'OUTRO') { outro.style.display = ck.checked ? 'block' : 'none'; if (ck.checked) outro.focus(); else outro.value = ''; }
+}
+function itensMarcados() {
+    let s = [...document.querySelectorAll('input[name="chk-itens"]:checked')].map(c => c.value).filter(v => v !== 'OUTRO');
+    let o = document.getElementById('chk-itens-outro').value.trim(); if (o) s.push("OUTROS: " + o);
+    return s.join(" | ");
+}
+
+/* ---------- Motorista ---------- */
+function verificarNovoMotorista(sel) {
+    if (sel.value !== "NOVO") return;
+    Swal.fire({ title: "Novo Motorista", input: "text", inputPlaceholder: "Ex: 216 - Elder", inputAttributes: { autocapitalize: "words" }, showCancelButton: true, confirmButtonText: "Usar", cancelButtonText: "Cancelar", confirmButtonColor: "#1a4d2e", inputValidator: v => !String(v).replace(/["<>]/g, '').trim() && "Digite o nome do motorista!" }).then(r => {
+        if (!r.isConfirmed) { sel.value = sel.dataset.anterior || ""; return; }
+        let nome = String(r.value).replace(/["<>]/g, '').trim();
+        if (![...sel.options].some(o => o.value === nome)) sel.add(new Option(nome, nome), sel.options.length - 1);
+        sel.value = nome;
+        if (!window.listaMotoristas.includes(nome)) window.listaMotoristas.push(nome);
+    });
+}
+
+/* =========================================================
+   PRAZO EM KM (óleo e rodízio)
+   Modos:
+   - obrigatorio: não há KM na planilha -> tem que digitar
+   - vencido: KM da troca <= KM atual -> confirmar que está vencido OU digitar o novo
+   - confirmar: 1º checklist do veículo -> confirmar o que está na planilha OU corrigir
+   - normal: só mostra quanto falta; dá para informar um novo (trocou)
+   ========================================================= */
+function modoPrazo(key) {
+    let P = F[key], k = kmReferencia();
+    if (!P.base) return 'obrigatorio';
+    if (P.base <= k) return 'vencido';
+    if (F.primeiro) return 'confirmar';
+    return 'normal';
+}
+function renderPrazo(key) {
+    let alvo = document.getElementById('bloco-' + key); if (!alvo) return;
+    if (key === 'oleo' && ehEletrico(F.v)) { alvo.innerHTML = `<div class="prazo-status"><div><small>Veículo elétrico</small><b style="font-size:15px;">Não tem troca de óleo</b></div><span class="pill verde">Não se aplica</span></div>`; return; }
+    let P = F[key], k = kmReferencia(), modo = modoPrazo(key), nome = key === 'oleo' ? 'troca de óleo' : 'rodízio';
+    let T = key === 'oleo' ? { prox: 'Próxima troca de óleo', doProx: 'da próxima troca de óleo', venc: 'A troca de óleo está vencida', fazer: 'precisa trocar o óleo', feito: 'Já foi trocado' }
+                           : { prox: 'Próximo rodízio', doProx: 'do próximo rodízio', venc: 'O rodízio está vencido', fazer: 'precisa fazer o rodízio', feito: 'Já foi feito' };
+    let alerta = key === 'oleo' ? ALERTA_OLEO_KM[F.tipo] : ALERTA_RODIZIO_KM, sug = key === 'oleo' ? SUGESTAO_OLEO_KM[F.tipo] : SUGESTAO_RODIZIO_KM;
+    // escolha que não vale para o modo atual é descartada (ex.: era "vencido" e o usuário corrigiu o KM)
+    let validas = { obrigatorio: ['novo'], vencido: ['vencido', 'novo'], confirmar: ['confirmado', 'novo'], normal: ['', 'novo'] }[modo];
+    if (!validas.includes(P.escolha)) P.escolha = modo === 'obrigatorio' ? 'novo' : '';
+    if (modo === 'normal') P.escolha = P.aberto ? 'novo' : '';
+
+    let s = situacaoPrazo(P.base, k, alerta);
+    let status = `<div class="prazo-status ${s.cor}"><div><small>${T.prox} (planilha)</small><b>${P.base ? fmtKm(P.base) + ' km' : '—'}</b></div><span class="pill ${s.cor}">${escHtml(s.txt)}</span></div>`;
+    let campo = (rot) => `<div class="campo-km-novo"><label class="info-label">${rot} <span class="obrig">*</span></label><input type="number" inputmode="numeric" id="km-${key}-novo" class="input-campo" value="${escHtml(P.km)}" placeholder="Maior que ${fmtKm(k)}" oninput="F.${key}.km=this.value; validarCampoPrazo('${key}')"><p class="erro-campo" id="km-${key}-erro"></p><div class="chips-sug"><button type="button" onclick="sugerirPrazo('${key}', ${sug})">KM atual + ${fmtKm(sug)} = ${fmtKm(k + sug)}</button></div></div>`;
+    let opc = (val, txt, perigo) => `<label class="opcao${P.escolha === val ? ' marcada' + (perigo ? ' perigo' : '') : ''}"><input type="radio" name="op-${key}" value="${val}"${P.escolha === val ? ' checked' : ''} onchange="F.${key}.escolha=this.value; renderPrazo('${key}')"> <span>${txt}</span></label>`;
+
+    let corpo = "";
+    if (modo === 'obrigatorio') corpo = `<p class="prazo-pergunta"><i class="ph ph-warning" style="color:#b45309"></i> Não há KM ${T.doProx} na planilha.</p>${campo(`KM ${T.doProx}:`)}`;
+    else if (modo === 'vencido') corpo = `<p class="prazo-pergunta">${T.venc}. Confirme: <span class="obrig">*</span></p>${opc('vencido', `Está vencido mesmo — ${T.fazer}`, true)}${opc('novo', `${T.feito} — vou informar o KM ${T.doProx}`)}${P.escolha === 'novo' ? campo(`KM ${T.doProx}:`) : ''}`;
+    else if (modo === 'confirmar') corpo = `<p class="prazo-pergunta">Primeiro checklist deste veículo: confira o KM acima. <span class="obrig">*</span></p>${opc('confirmado', 'Está correto')}${opc('novo', 'Está errado — vou informar o certo')}${P.escolha === 'novo' ? campo(`KM ${T.doProx}:`) : ''}`;
+    else corpo = P.aberto ? `${campo(`KM ${T.doProx}:`)}<button type="button" class="link-acao" onclick="F.${key}.aberto=false; F.${key}.km=''; renderPrazo('${key}')">Cancelar alteração</button>`
+        : `<button type="button" class="link-acao" onclick="F.${key}.aberto=true; renderPrazo('${key}'); document.getElementById('km-${key}-novo').focus()"><i class="ph ph-pencil-simple"></i> ${key === 'oleo' ? 'Trocou o óleo?' : 'Fez o rodízio?'} Informar o KM ${T.doProx}</button>`;
+    alvo.innerHTML = status + corpo;
+    if (document.getElementById(`km-${key}-novo`) && P.km) validarCampoPrazo(key);
+}
+function sugerirPrazo(key, soma) { let k = kmReferencia(); F[key].km = String(k + soma); let el = document.getElementById(`km-${key}-novo`); el.value = F[key].km; validarCampoPrazo(key); F.alterado = true; }
+function validarCampoPrazo(key) {
+    let el = document.getElementById(`km-${key}-novo`), er = document.getElementById(`km-${key}-erro`); if (!el) return true;
+    let n = numKm(el.value), k = kmReferencia();
+    el.classList.remove('invalido'); er.style.display = 'none';
+    if (!el.value) return false;
+    if (n <= k) { er.innerHTML = `<i class="ph ph-x-circle"></i> Tem que ser maior que o KM atual (${fmtKm(k)}).`; er.style.display = 'block'; el.classList.add('invalido'); return false; }
+    return true;
+}
+
+/* =========================================================
+   PNEUS
+   ========================================================= */
+function segHtml(nomeGrupo, atual, onchange) {
+    return `<div class="seg">${ESTADOS_PNEU.map(e => `<label class="${atual === e.v ? 'sel ' + e.c : ''}"><input type="radio" name="${nomeGrupo}" value="${e.v}"${atual === e.v ? ' checked' : ''} onchange="${onchange}">${e.t}</label>`).join('')}</div>`;
+}
+function vidaPneuMoto(pos) {
+    let P = F.pneus[pos], k = kmReferencia();
+    if (!P.baseKm || k < P.baseKm) return null;
+    let rodado = k - P.baseKm, pct = Math.round(rodado / VIDA_PNEU_MOTO_KM[pos] * 100);
+    let sug = pct < 15 ? ESTADOS_PNEU[0].v : (pct < 85 ? ESTADOS_PNEU[1].v : ESTADOS_PNEU[2].v);
+    return { rodado, pct, sug };
+}
+function renderPneuMoto(pos) {
+    let alvo = document.getElementById('pneu-' + pos), P = F.pneus[pos], vida = vidaPneuMoto(pos), k = kmReferencia();
+    if (!P.tocado) P.estado = vida ? vida.sug : null; // sugestão automática até o usuário escolher
+    let info, barra = "";
+    if (vida) {
+        let cor = vida.pct >= 85 ? 'var(--sem-verm)' : (vida.pct >= 60 ? 'var(--sem-amar)' : 'var(--sem-verde)');
+        info = `Trocado ${P.baseData ? 'em ' + dataBR(P.baseData) + ' ' : ''}com ${fmtKm(P.baseKm)} km · rodou <b>${fmtKm(vida.rodado)} km</b>`;
+        barra = `<div class="barra-vida"><span style="width:${Math.min(vida.pct, 100)}%; background:${cor};"></span></div><div class="pneu-info" style="margin:0;">${vida.pct}% da vida estimada (${fmtKm(VIDA_PNEU_MOTO_KM[pos])} km)</div><p class="sugestao"><i class="ph ph-lightbulb"></i> Sugestão: ${ESTADOS_PNEU.find(e => e.v === vida.sug).t}${P.tocado ? '' : ' (já marcada — mude se não for)'}</p>`;
+    } else info = P.baseKm ? `KM da última troca (${fmtKm(P.baseKm)}) é maior que o KM atual — confira a planilha.` : `Sem KM da última troca na planilha. Escolha o estado abaixo.`;
+    // Marcou NOVO mas a planilha diz que o pneu já rodou bastante (ou não tem dado): pergunta se trocou
+    let pedeTroca = P.estado === ESTADOS_PNEU[0].v && (!vida || vida.rodado > 1000);
+    let troca = pedeTroca ? `<div class="troca-pneu"><label class="linha-check" style="margin-bottom:${P.troca ? 8 : 0}px;"><input type="checkbox" ${P.troca ? 'checked' : ''} onchange="F.pneus.${pos}.troca=this.checked; renderPneuMoto('${pos}')"> Foi trocado — atualizar a data e o KM da troca na planilha</label>${P.troca ? `<div class="duas"><div><label class="info-label" style="font-size:11px;">KM da troca</label><input type="number" inputmode="numeric" class="input-campo" id="troca-km-${pos}" value="${escHtml(P.trocaKm || (k || ''))}" oninput="F.pneus.${pos}.trocaKm=this.value"></div><div><label class="info-label" style="font-size:11px;">Data da troca</label><input type="date" class="input-campo" id="troca-data-${pos}" value="${escHtml(P.trocaData)}" max="${hojeISO()}" oninput="F.pneus.${pos}.trocaData=this.value"></div></div>` : ''}</div>` : '';
+    alvo.innerHTML = `<div class="bloco-pneu"><div class="bloco-pneu-tit"><b>Pneu ${pos === 'dianteiro' ? 'Dianteiro' : 'Traseiro'} <span class="obrig">*</span></b></div><div class="pneu-info">${info}</div>${barra}${segHtml('pneu-' + pos, P.estado, `F.pneus.${pos}.estado=this.value; F.pneus.${pos}.tocado=true; renderPneuMoto('${pos}')`)}${troca}</div>`;
+}
+function renderPneuCarro(id, nome) {
+    let alvo = document.getElementById('pneu-' + id), P = F.pneus[id], i = PNEUS_CARRO.findIndex(p => p.id === id);
+    let ult = F.v.ultimo && F.v.ultimo.pneus && F.v.ultimo.pneus[i] ? `Último checklist: ${escHtml(F.v.ultimo.pneus[i])}` : "";
+    alvo.innerHTML = `<div class="bloco-pneu"><div class="bloco-pneu-tit"><b>${nome} <span class="obrig">*</span></b><small class="ultimo-pneu">${ult}</small></div>${segHtml('pneu-' + id, P.estado, `F.pneus.${id}.estado=this.value; renderPneuCarro('${id}', '${nome}')`)}</div>`;
+}
+function marcarTodosPneus(i) { PNEUS_CARRO.forEach(p => { F.pneus[p.id].estado = ESTADOS_PNEU[i].v; renderPneuCarro(p.id, p.n); }); F.alterado = true; }
+
+/* =========================================================
+   FOTOS E CÂMERA (igual ao app de caminhões)
+   ========================================================= */
+function processarFoto(input, idPreview) {
+    if (!input.files || !input.files[0]) return;
+    let r = new FileReader();
+    r.onload = e => { let img = new Image(); img.onload = () => salvarFotoRedimensionada(img, img.width, img.height, idPreview); img.src = e.target.result; };
+    r.readAsDataURL(input.files[0]);
+}
+function salvarFotoRedimensionada(fonte, largura, altura, idPreview) {
+    let cv = document.createElement('canvas'), MW = 800, w = largura, h = altura;
+    if (w > MW) { h = Math.round(h * MW / w); w = MW; }
+    cv.width = w; cv.height = h; cv.getContext('2d').drawImage(fonte, 0, 0, w, h);
+    let dU = cv.toDataURL('image/jpeg', 0.6);
+    if (idPreview === 'preview-lat') b64Lateral = dU; if (idPreview === 'preview-tras') b64Traseira = dU;
+    let pr = document.getElementById(idPreview); if (pr) { pr.src = dU; pr.style.display = 'block'; }
+    if (F) F.alterado = true;
+}
+let fotoAlvoCamera = "", streamCamera = null, cameraFrontal = false;
+async function abrirCamera(idPreview) {
+    fotoAlvoCamera = idPreview;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { abrirCameraNativa(); return; }
+    try { await iniciarStreamCamera(); document.getElementById('modal-camera').style.display = 'flex'; }
+    catch (e) { Swal.fire({ title: "Câmera indisponível", text: "Não foi possível abrir a câmera no app. Deseja usar a câmera do celular?", icon: "warning", showCancelButton: true, confirmButtonText: "Usar câmera do celular", cancelButtonText: "Cancelar", confirmButtonColor: "#1a4d2e" }).then(r => { if (r.isConfirmed) abrirCameraNativa(); }); }
+}
+function abrirCameraNativa() { let i = document.getElementById('foto-camera-fallback'); i.value = ""; i.click(); }
+async function iniciarStreamCamera() {
+    let novo = await navigator.mediaDevices.getUserMedia({ video: { facingMode: cameraFrontal ? "user" : { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    pararStreamCamera(); streamCamera = novo;
+    let v = document.getElementById('camera-video'); v.srcObject = streamCamera; await v.play().catch(() => {});
+}
+function pararStreamCamera() { if (streamCamera) { streamCamera.getTracks().forEach(t => t.stop()); streamCamera = null; } document.getElementById('camera-video').srcObject = null; }
+function fecharCamera() { pararStreamCamera(); document.getElementById('modal-camera').style.display = 'none'; }
+async function trocarCamera() {
+    cameraFrontal = !cameraFrontal;
+    try { await iniciarStreamCamera(); } catch (e) { cameraFrontal = !cameraFrontal; mostrarToast("<i class='ph ph-warning'></i> Não foi possível trocar de câmera", "#dc2626"); try { await iniciarStreamCamera(); } catch (e2) { fecharCamera(); } }
+}
+function capturarFoto() {
+    let v = document.getElementById('camera-video');
+    if (!v.videoWidth) { mostrarToast("<i class='ph ph-spinner ph-spin'></i> Aguarde a câmera carregar...", "#d97706"); return; }
+    salvarFotoRedimensionada(v, v.videoWidth, v.videoHeight, fotoAlvoCamera); fecharCamera();
+}
+
+/* =========================================================
+   ENVIAR
+   ========================================================= */
+function falhar(msg, focoId) {
+    Swal.fire({ icon: "warning", title: "Atenção", html: msg, confirmButtonColor: "#1a4d2e" }).then(() => {
+        let el = focoId && document.getElementById(focoId);
+        if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (el.focus) setTimeout(() => el.focus({ preventScroll: true }), 300); }
+    });
+    return false;
+}
+function validarPrazoEnvio(key) {
+    if (key === 'oleo' && ehEletrico(F.v)) return true;
+    let P = F[key], modo = modoPrazo(key), nome = key === 'oleo' ? 'troca de óleo' : 'rodízio', k = kmReferencia();
+    if ((modo === 'vencido' || modo === 'confirmar') && !P.escolha) return falhar(`Responda a pergunta ${key === 'oleo' ? 'da <b>troca de óleo</b>' : 'do <b>rodízio</b>'}.`, 'bloco-' + key);
+    if (P.escolha === 'novo') {
+        if (!P.km && modo === 'normal') { P.aberto = false; P.escolha = ''; renderPrazo(key); return true; } // abriu e não digitou: mantém o da planilha
+        if (!P.km) return falhar(`Informe o KM ${key === 'oleo' ? 'da próxima <b>troca de óleo</b>' : 'do próximo <b>rodízio</b>'}.`, `km-${key}-novo`);
+        if (numKm(P.km) <= k) return falhar(`O KM ${key === 'oleo' ? 'da próxima <b>troca de óleo</b>' : 'do próximo <b>rodízio</b>'} tem que ser maior que o KM atual (${fmtKm(k)}).`, `km-${key}-novo`);
+    }
+    return true;
+}
+async function enviarChecklist() {
+    if (!F) return;
+    let mot = document.getElementById('chk-motorista').value, km = numKm(document.getElementById('chk-km').value);
+    if (!mot || mot === 'NOVO') return falhar("Selecione o <b>motorista</b>.", 'chk-motorista');
+    if (!km) return falhar("Informe o <b>KM atual</b> do painel.", 'chk-km');
+    if (F.kmBase && km < F.kmBase) return falhar(`O KM atual não pode ser menor que o último registrado (<b>${fmtKm(F.kmBase)}</b>).<br><br><small>Se o último está errado, fale com o gestor da frota.</small>`, 'chk-km');
+    if (!document.querySelectorAll('input[name="chk-itens"]:checked').length) return falhar("Informe a situação dos <b>itens</b> (ou marque que todos estão presentes).", 'card-itens');
+    if (document.querySelector('input[name="chk-itens"][value="OUTRO"]:checked') && !document.getElementById('chk-itens-outro').value.trim()) return falhar("Descreva o item em <b>Outro</b>.", 'chk-itens-outro');
+    if (!validarPrazoEnvio('oleo')) return;
+    let pneus = {};
+    if (F.tipo === 'MOTO') {
+        for (let pos of ['dianteiro', 'traseiro']) {
+            let P = F.pneus[pos], vida = vidaPneuMoto(pos);
+            if (!P.estado) return falhar(`Escolha o estado do <b>pneu ${pos}</b>.`, 'pneu-' + pos);
+            let item = { estado: P.estado, sugestao: vida ? vida.sug : "", km_rodado: vida ? vida.rodado : null, vida_pct: vida ? vida.pct : null };
+            let pedeTroca = P.estado === ESTADOS_PNEU[0].v && (!vida || vida.rodado > 1000);
+            if (pedeTroca && P.troca) {
+                let tk = numKm(P.trocaKm || km), td = P.trocaData;
+                if (!tk || tk > km) return falhar(`O KM da troca do <b>pneu ${pos}</b> não pode ser maior que o KM atual.`, 'troca-km-' + pos);
+                if (P.baseKm && tk < P.baseKm) return falhar(`O KM da troca do <b>pneu ${pos}</b> é menor que o da troca anterior (${fmtKm(P.baseKm)}).`, 'troca-km-' + pos);
+                if (!td) return falhar(`Informe a data da troca do <b>pneu ${pos}</b>.`, 'troca-data-' + pos);
+                item.troca = { km: tk, data: td };
+            }
+            pneus[pos] = item;
+        }
+    } else {
+        for (let p of PNEUS_CARRO) { if (!F.pneus[p.id].estado) return falhar(`Escolha o estado do pneu <b>${p.n}</b>.`, 'pneu-' + p.id); pneus[p.id] = F.pneus[p.id].estado; }
+        if (!validarPrazoEnvio('rodizio')) return;
+    }
+    if (F.v.mes_foto !== chaveMesDe(new Date()) && (!b64Lateral || !b64Traseira)) return falhar("Tire as <b>fotos do mês</b> (lateral e traseira).", 'card-fotos');
+    if (F.kmBase && km - F.kmBase > SALTO_KM_MAX[F.tipo]) {
+        let r = await Swal.fire({ icon: 'warning', title: 'Confira o KM', html: `O KM subiu <b>${fmtKm(km - F.kmBase)} km</b> desde o último registro.<br><br>Último: <b>${fmtKm(F.kmBase)}</b><br>Digitado: <b style="color:#dc2626">${fmtKm(km)}</b>`, showCancelButton: true, confirmButtonText: 'Está certo', cancelButtonText: 'Corrigir', confirmButtonColor: '#1a4d2e', reverseButtons: true });
+        if (!r.isConfirmed) { document.getElementById('chk-km').focus(); return; }
+    }
+
+    let btn = document.getElementById('btn-enviar-chk'); btn.innerHTML = "<i class='ph ph-spinner ph-spin'></i> Salvando..."; btn.disabled = true;
+    let prazo = key => (key === 'oleo' && ehEletrico(F.v)) ? { acao: "nao_se_aplica", km: 0 } : ({ acao: F[key].escolha || "mantido", km: F[key].escolha === 'novo' ? numKm(F[key].km) : F[key].base });
+    let pl = { acao: "salvar_checklist", tipo: F.tipo, placa: F.placa, modelo: F.v.modelo, motorista: mot, km_atual: km, itens: itensMarcados(),
+               oleo: prazo('oleo'), pneus, obs: document.getElementById('chk-obs').value.trim(), foto_lateral_b64: b64Lateral, foto_traseira_b64: b64Traseira };
+    if (F.tipo === 'CARRO') pl.rodizio = prazo('rodizio');
+
+    if (!(await adicionarNaFila(pl))) { btn.innerHTML = "<i class='ph ph-paper-plane-tilt'></i> Enviar Checklist"; btn.disabled = false; return; }
+
+    // Atualiza o que o celular sabe do veículo (sem esperar o servidor)
+    let v = window.frota[F.placa];
+    v.km_atual = Math.max(km, numKm(v.km_atual));
+    if (pl.oleo.acao === 'novo') v.km_oleo = pl.oleo.km;
+    if (pl.rodizio && pl.rodizio.acao === 'novo') v.km_rodizio = pl.rodizio.km;
+    if (F.tipo === 'MOTO') ['dianteiro', 'traseiro'].forEach(pos => { let t = pneus[pos].troca; if (t) v[pos === 'dianteiro' ? 'pneu_d' : 'pneu_t'] = { km: t.km, data: t.data }; });
+    if (b64Lateral && b64Traseira) v.mes_foto = chaveMesDe(new Date());
+    if (!v.motorista) v.motorista = mot;
+    let agoraIso = new Date().toISOString();
+    v.ultimo = { data: agoraIso, usuario: window.usuarioLogado, km, pneus: F.tipo === 'CARRO' ? PNEUS_CARRO.map(p => pneus[p.id]) : [pneus.dianteiro.estado, pneus.traseiro.estado] };
+    window.historicoChecklist.unshift({ data: agoraIso, placa: F.placa });
+    salvarCacheLocal();
+
+    let alertas = [];
+    let so = ehEletrico(v) ? { cor: '' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[F.tipo]); if (so.cor === 'verm' || so.cor === 'amar') alertas.push(`Óleo: ${so.txt}`);
+    if (F.tipo === 'CARRO') { let sr = situacaoPrazo(v.km_rodizio, v.km_atual, ALERTA_RODIZIO_KM); if (sr.cor === 'verm' || sr.cor === 'amar') alertas.push(`Rodízio: ${sr.txt}`); }
+    let careca = F.tipo === 'MOTO' ? ['dianteiro', 'traseiro'].filter(p => pneus[p].estado === ESTADOS_PNEU[2].v).map(p => 'pneu ' + p) : PNEUS_CARRO.filter(p => pneus[p.id] === ESTADOS_PNEU[2].v).map(p => p.n.toLowerCase());
+    if (careca.length) alertas.push(`Careca: ${careca.join(', ')}`);
+
+    F = null;
+    btn.innerHTML = "<i class='ph ph-paper-plane-tilt'></i> Enviar Checklist"; btn.disabled = false;
+    await Swal.fire({ icon: "success", title: "Checklist salvo!", html: (navigator.onLine ? "Enviando para a planilha agora." : "Você está sem internet: ele fica guardado no celular e vai sozinho quando o sinal voltar.") + (alertas.length ? `<br><br><div style="text-align:left; background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px; font-size:13px;"><b style="color:#9a3412;">Avise o gestor:</b><br>${alertas.map(escHtml).join('<br>')}</div>` : ""), confirmButtonColor: "#1a4d2e" });
+    meusVeiculos().includes(pl.placa) ? voltarParaMenu() : voltarParaPlacas();
+}

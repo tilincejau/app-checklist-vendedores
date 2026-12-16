@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#1a4d2e">
+    <title>Lince - Carros e Motos</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/svg+xml" href="img/icon.svg?v=1">
+    <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png?v=1">
+    <link rel="apple-touch-icon" sizes="180x180" href="img/apple-touch-icon.png?v=1">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Lince C&amp;M">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+
+    <!-- LOGIN -->
+    <div id="tela-login" class="app-container">
+        <img src="img/logo.png" onerror="this.onerror=null;this.src='https://i.postimg.cc/x1Dpgf8n/capa-app-logistica-(400-x-400-px)-(2).png'" alt="Logo Lince" class="logo">
+        <div class="card card-login">
+            <h2 class="login-titulo">Carros e Motos</h2>
+            <p class="login-sub">Entre com seu usuário para continuar</p>
+            <input type="text" id="campo-usuario" class="input-campo" placeholder="Usuário" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+            <input type="password" id="campo-senha" class="input-campo" placeholder="Senha" autocomplete="current-password" onkeydown="if(event.key === 'Enter') fazerLogin()">
+            <p id="mensagem-erro">Usuário ou senha incorretos!</p>
+            <button class="btn-principal" onclick="fazerLogin()" id="btn-login" style="margin-bottom: 0;"><i class="ph ph-sign-in"></i> Entrar</button>
+        </div>
+        <div class="desenvolvedor">Desenvolvido por JM Developer</div>
+    </div>
+
+    <!-- MENU -->
+    <div id="tela-menu" class="app-container" style="display: none;">
+        <header class="topo-app"><img src="img/logo.png" onerror="this.onerror=null;this.src='https://i.postimg.cc/x1Dpgf8n/capa-app-logistica-(400-x-400-px)-(2).png'" alt="Lince" class="topo-logo"><b class="topo-titulo">Lince Carros e Motos</b><button type="button" class="status-conexao" onclick="forcarSincronizacaoManual()"></button></header>
+        <div id="menu-meus-veiculos"></div>
+        <h2 class="titulo-tela" style="text-align: left; margin-bottom: 15px;">Menu Principal</h2>
+        <div class="grid-menu">
+            <button class="tile-menu tile-largo" onclick="abrirListaPlacas()"><span class="tile-icone"><i class="ph ph-check-square"></i></span><span><b>Checklist</b><small>Motos e carros · inspeção semanal</small></span></button>
+            <button class="tile-menu tile-off" type="button" onclick="emBreve()"><span class="tile-icone"><i class="ph ph-file-text"></i></span><b>Ficha Técnica</b><small>Em breve</small></button>
+            <button class="tile-menu tile-off" type="button" onclick="emBreve()"><span class="tile-icone"><i class="ph ph-identification-card"></i></span><b>Licenc. e IPVA</b><small>Em breve</small></button>
+        </div>
+        <button class="btn-secundario" style="margin-bottom: 10px; border: 1.5px dashed var(--primary-color); color: var(--primary-color); background: transparent;" onclick="forcarSincronizacaoManual()" id="btn-sync-manual"><i class="ph ph-arrows-clockwise"></i> Sincronizar Dados</button>
+        <button class="btn-sair" onclick="sairDaConta()"><i class="ph ph-sign-out"></i> Sair da Conta</button>
+        <div class="desenvolvedor">Desenvolvido por JM Developer</div>
+        <div class="desenvolvedor" id="versao-app" style="margin-top:-18px;"></div>
+    </div>
+
+    <!-- PLACAS -->
+    <div id="tela-placas" class="app-container" style="display: none;">
+        <header class="topo-app"><img src="img/logo.png" onerror="this.onerror=null;this.src='https://i.postimg.cc/x1Dpgf8n/capa-app-logistica-(400-x-400-px)-(2).png'" alt="Lince" class="topo-logo"><b class="topo-titulo">Lince Carros e Motos</b><button type="button" class="status-conexao" onclick="forcarSincronizacaoManual()"></button></header>
+        <button class="btn-secundario" onclick="voltarParaMenu()"><i class="ph ph-arrow-left"></i> Voltar ao Menu</button>
+        <h2 class="titulo-tela" style="margin-bottom: 12px;">Selecione o Veículo</h2>
+        <div class="busca-placa"><i class="ph ph-magnifying-glass"></i><input type="search" id="busca-placa" class="input-campo" placeholder="Buscar placa ou motorista" autocomplete="off" oninput="renderizarPlacas()"></div>
+        <div class="legenda-cores"><span><i class="dot verde"></i> Óleo em dia</span><span><i class="dot amar"></i> Perto</span><span><i class="dot verm"></i> Vencido</span><span><i class="ph-fill ph-check-circle" style="color:#10b981; margin:0;"></i> Feito na semana</span></div>
+        <div id="secoes-placas"></div>
+    </div>
+
+    <!-- CHECKLIST -->
+    <div id="tela-checklist" class="app-container" style="display: none;">
+        <header class="topo-app"><img src="img/logo.png" onerror="this.onerror=null;this.src='https://i.postimg.cc/x1Dpgf8n/capa-app-logistica-(400-x-400-px)-(2).png'" alt="Lince" class="topo-logo"><b class="topo-titulo">Lince Carros e Motos</b><button type="button" class="status-conexao" onclick="forcarSincronizacaoManual()"></button></header>
+        <div style="display:flex; gap:10px; width:100%;">
+            <button class="btn-secundario" style="padding: 10px; margin-bottom:15px; font-size:13px;" onclick="sairDoChecklist(voltarParaPlacas)"><i class="ph ph-arrows-left-right"></i> Trocar</button>
+            <button class="btn-secundario" style="padding: 10px; margin-bottom:15px; font-size:13px;" onclick="sairDoChecklist(voltarParaMenu)"><i class="ph ph-house"></i> Menu</button>
+        </div>
+        <h2 id="titulo-checklist" class="titulo-tela" style="font-size:18px; margin-bottom: 10px;">Checklist</h2>
+        <div class="alerta-veiculo">Veículo: <span id="texto-placa" style="font-weight: 700;"></span> <span id="texto-modelo" style="font-weight: 500;"></span></div>
+        <div id="form-checklist"></div>
+    </div>
+
+    <!-- Modal Câmera (Fotos do Checklist) -->
+    <div id="modal-camera" class="modal-overlay" style="display:none;">
+        <div class="modal-box modal-camera-box">
+            <h3 class="modal-titulo"><i class="ph ph-camera"></i> Tirar Foto</h3>
+            <video id="camera-video" autoplay playsinline muted></video>
+            <div class="modal-footer">
+                <button class="btn-secundario" style="margin:0; flex:1;" onclick="fecharCamera()">Cancelar</button>
+                <button class="btn-secundario" style="margin:0; width:auto;" onclick="trocarCamera()"><i class="ph ph-camera-rotate" style="margin:0;"></i></button>
+                <button class="btn-principal" style="margin:0; flex:1;" onclick="capturarFoto()"><i class="ph ph-aperture"></i> Capturar</button>
+            </div>
+        </div>
+    </div>
+    <input type="file" id="foto-camera-fallback" accept="image/*" capture="environment" style="display:none;" onchange="processarFoto(this, fotoAlvoCamera)">
+
+    <script src="script.js?v=1"></script>
+</body>
+</html>

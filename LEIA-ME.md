@@ -1,0 +1,51 @@
+# Lince Carros e Motos — instalação
+
+App separado do de caminhões, mesmo layout e mesmo esquema (login, fila offline, PDF no Drive).
+Nesta etapa: **Checklist** (liberado para todos os usuários da aba Usuarios).
+
+## 1. Backend (Apps Script)
+1. Abra a planilha **Base_dados_logística_carros_e_motos** › Extensões › Apps Script.
+2. Crie dois arquivos e cole: `apps-script/Codigo.gs` e `apps-script/PdfChecklist.gs`.
+   (Se o script NÃO for criado pela própria planilha, preencha `SPREADSHEET_ID` no topo do Codigo.gs.)
+3. Implantar › Nova implantação › **App da Web** · Executar como: **Eu** · Quem pode acessar: **Qualquer pessoa**.
+4. Autorize (Planilhas + Drive) e copie a URL que termina em `/exec`.
+
+Atualizações depois: Implantar › Gerenciar implantações › lápis › Versão: **Nova versão**. Não use "Nova implantação" (muda o link).
+
+## 2. Frontend
+1. No topo do `script.js`, cole a URL em `API_URL`.
+2. Suba `index.html`, `script.js`, `style.css`, `sw.js`, `manifest.json` num repositório/pasta própria.
+3. Copie a pasta **img/** do app de caminhões (logo.png, icon.svg, icon-192.png, icon-512.png, apple-touch-icon.png).
+
+## 3. Se os dois apps ficarem no MESMO site (ex.: usuario.github.io/caminhoes e /carros)
+O `sw.js` do app de caminhões apaga todo cache que não for o dele. Troque, no sw.js de caminhões, a linha do `activate`:
+
+```js
+ks.filter(k => k !== CACHE)
+```
+por
+```js
+ks.filter(k => k.startsWith('lince-app-') && k !== CACHE)
+```
+(O deste app já só mexe nos caches `lince-cm-`. Login, dados e fila também usam chaves próprias, `lince_cm_...`.)
+
+## O que o app grava na planilha
+| Onde | Quando |
+|---|---|
+| `km_atual` (Motos/Carros) | Sempre que o KM digitado for maior. Nunca desce. |
+| `km_proxima_troca_oleo` | Só quando o usuário informa um novo (sempre > KM atual). |
+| `km_proximo_rodizio` (Carros) | Idem. |
+| `dt_/km_troca_pneu_dianteiro/traseiro` (Motos) | Quando marca o pneu como Novo e confirma que trocou. |
+| `motorista` | Só se a célula estiver vazia. |
+| `foto_lateral`, `foto_traseira`, `mes_foto` | 1x por mês. |
+| `pasta_checklist`, `pasta_fotos` | Se a moto/carro não tiver pasta, cria `Checklists_PLACA` / `Fotos_PLACA` ao lado das que já existem e grava o link. |
+| Checklist_Respostas_Motos / _Carros | 1 linha por checklist (cabeçalho criado sozinho). Reenvio do mesmo checklist não duplica. |
+
+PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 1 página, com as fotos do mês quando enviadas.
+
+## Regras ajustáveis (topo do script.js)
+- `ALERTA_OLEO_KM` moto 300 / carro 1.000 — amarelo quando faltar até isso.
+- `SUGESTAO_OLEO_KM` moto 1.000 / carro 10.000 — botão "KM atual + X". **Confira o intervalo real das motos.**
+- `VIDA_PNEU_MOTO_KM` dianteiro 18.000 / traseiro 12.000 — base da barra de vida e da sugestão (<15% Novo, <85% Boas, senão Careca).
+- `SALTO_KM_MAX` moto 3.000 / carro 5.000 — pede confirmação se o KM subir mais que isso.
+- Veículo com "EV" ou "ELÉTRICO" no modelo não tem bloco de óleo.
