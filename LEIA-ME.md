@@ -18,7 +18,7 @@ Atualizações depois: Implantar › Gerenciar implantações › lápis › Ver
 ## 2. Frontend
 1. No topo do `script.js`, cole a URL em `API_URL`.
 2. Suba `index.html`, `script.js`, `style.css`, `sw.js`, `manifest.json` num repositório/pasta própria.
-3. Copie a pasta **img/** do app de caminhões (logo.png, icon.svg, icon-192.png, icon-512.png, apple-touch-icon.png).
+3. Copie a pasta **img/** do app de caminhões (logo.png, icon.svg, icon-192.png, icon-512.png, apple-touch-icon.png). Imagens das placas: `img/placas/PLACA.png` ou `img/PLACA.png` (nome em MAIÚSCULAS, igual na planilha, extensão `.png` minúscula). Sem imagem, aparece a placa desenhada.
 
 ## 3. Se os dois apps ficarem no MESMO site (ex.: usuario.github.io/caminhoes e /carros)
 O `sw.js` do app de caminhões apaga todo cache que não for o dele. Troque, no sw.js de caminhões, a linha do `activate`:

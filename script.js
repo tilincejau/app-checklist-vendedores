@@ -330,7 +330,13 @@ function renderizarMeusVeiculos() {
 function htmlPlaca(placa) {
     let p = escHtml(placa), v = window.frota[placa] || {}, oleo = ehEletrico(v) ? { cor: 'verde' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[v.tipo] || 300);
     let mot = nomeMotorista(v.motorista) || "Sem motorista";
-    return `<div class="placa-wrap" data-placa="${p}"><button type="button" class="placa-mercosul${placa.length > 7 ? ' placa-longa' : ''}" onclick="selecionarPlaca('${p}')" aria-label="Placa ${p}"><span class="placa-faixa"><span class="placa-pais">BRASIL</span><span class="placa-bandeira"></span></span><span class="placa-corpo"><span class="placa-br">BR</span><span class="placa-num">${p}</span></span></button><div class="placa-check" id="check-${p}" style="display:${feitoNaSemana(placa) ? 'flex' : 'none'}"><i class="ph-fill ph-check-circle" style="color:#10b981;"></i></div><div class="placa-legenda"><i class="dot ${oleo.cor}"></i><span>${escHtml(mot)}</span></div></div>`;
+    return `<div class="placa-wrap" data-placa="${p}"><button type="button" class="placa-mercosul${placa.length > 7 ? ' placa-longa' : ''}" onclick="selecionarPlaca('${p}')" aria-label="Placa ${p}"><img class="placa-foto" alt="" src="img/placas/${p}.png" data-tentativas="img/${p}.png" onload="this.parentNode.classList.add('com-imagem')" onerror="proximaImgPlaca(this)"><span class="placa-faixa"><span class="placa-pais">BRASIL</span><span class="placa-bandeira"></span></span><span class="placa-corpo"><span class="placa-br">BR</span><span class="placa-num">${p}</span></span></button><div class="placa-check" id="check-${p}" style="display:${feitoNaSemana(placa) ? 'flex' : 'none'}"><i class="ph-fill ph-check-circle" style="color:#10b981;"></i></div><div class="placa-legenda"><i class="dot ${oleo.cor}"></i><span>${escHtml(mot)}</span></div></div>`;
+}
+// Imagem da placa: img/placas/PLACA.png, depois img/PLACA.png; sem imagem, fica a placa desenhada em CSS
+function proximaImgPlaca(img) {
+    let resto = (img.dataset.tentativas || "").split('|').filter(Boolean);
+    if (!resto.length) { img.remove(); return; }
+    img.dataset.tentativas = resto.slice(1).join('|'); img.src = resto[0];
 }
 function renderizarPlacas() {
     let alvo = document.getElementById('secoes-placas'); if (!alvo) return;
