@@ -618,3 +618,30 @@ button[id^="btn-editar"]:hover { background: #d1fae5 !important; }
 .btn-whats:active { transform: scale(0.98); }
 .txt-lembrete { font-size: 13px !important; line-height: 1.4; margin: 0 !important; resize: vertical; text-align: left; }
 .tabela-consumo td small .var { font-size: 11px; }
+
+/* ---------- cm-v7: Ficha Técnica e semáforos ---------- */
+.sinais { display: inline-flex; gap: 4px; }
+.sinal { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; font-size: 13px; background: #f3f4f6; color: #9ca3af; }
+.sinal i.ph { margin: 0; font-size: 13px; }
+.sinal.verde { background: #dcfce7; color: #15803d; } .sinal.amar { background: #fef3c7; color: #b45309; } .sinal.verm { background: #fee2e2; color: #b91c1c; }
+.legenda-cores i.ph { margin: 0 2px 0 0; font-size: 13px; }
+.fi-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid #e5e7eb; margin-bottom: 12px; padding-bottom: 10px; }
+.fi-cab .card-titulo { margin: 0; }
+.fi-linha { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 14px; padding: 5px 0; }
+.fi-linha span { color: var(--text-muted); font-weight: 600; font-size: 13px; }
+.fi-linha b { text-align: right; font-weight: 600; color: var(--text-main); }
+.fi-pneu { border: 1px solid var(--border-color); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; background: var(--input-bg); }
+.fi-pneu-tit { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.fi-pneu-tit b { font-size: 14px; }
+.fi-pneu .fi-linha { padding: 3px 0; font-size: 13px; }
+.fi-rodizio { background: #eff6ff; border-color: #bfdbfe; }
+.fi-mes { border-top: 1px dashed #d1d5db; margin-top: 6px; padding-top: 6px; }
+.fi-fotos { display: flex; gap: 10px; }
+.fi-foto { flex: 1; min-width: 0; text-align: center; }
+.fi-foto > span { font-size: 13px; font-weight: 700; color: var(--primary-color); }
+.fi-foto img { width: 100%; border-radius: 12px; border: 2px solid var(--primary-color); margin-top: 8px; display: block; }
+.fi-doc { display: flex; align-items: center; justify-content: center; text-decoration: none; margin: 0; background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%); box-shadow: 0 6px 15px rgba(30, 58, 138, 0.25); box-sizing: border-box; }
+.ed-form { text-align: left; }
+.ed-sub { font-size: 13px; font-weight: 700; color: var(--primary-color); margin: 14px 0 0; border-top: 1px dashed #e5e7eb; padding-top: 10px; }
+.ed-sub:first-child { margin-top: 0; border-top: none; padding-top: 0; }
+.ed-duas { display: flex; gap: 8px; } .ed-duas > div { flex: 1; min-width: 0; }

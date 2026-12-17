@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v6";
+const APP_BUILD = "cm-v7";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -304,7 +304,7 @@ async function fazerLogin() {
     }
     btn.innerHTML = "<i class='ph ph-sign-in'></i> Entrar"; btn.disabled = false; atualizarStatusConexao();
 }
-function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist', 'tela-abastecimento', 'tela-gestor'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
+function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist', 'tela-abastecimento', 'tela-gestor', 'tela-ficha'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
 async function sairDaConta() {
     let pend = qtdPendencias();
     if (pend > 0) {
@@ -318,8 +318,11 @@ async function sairDaConta() {
 function voltarParaMenu() { aplicarDadosAguardando(); esconderTodasTelas(); document.getElementById('tela-menu').style.display = 'flex'; renderizarMeusVeiculos(); atualizarBotaoSyncManual(); }
 function voltarParaPlacas() {
     aplicarDadosAguardando(); esconderTodasTelas();
-    document.getElementById('subtitulo-placas').innerHTML = window.moduloAtual === 'Abastecimento' ? '<i class="ph ph-gas-pump"></i> Abastecimento' : '<i class="ph ph-check-square"></i> Checklist';
-    document.getElementById('legenda-placas').style.display = window.moduloAtual === 'Abastecimento' ? 'none' : 'flex';
+    let mod = window.moduloAtual, leg = document.getElementById('legenda-placas');
+    document.getElementById('subtitulo-placas').innerHTML = mod === 'Abastecimento' ? '<i class="ph ph-gas-pump"></i> Abastecimento' : (mod === 'Ficha' ? '<i class="ph ph-file-text"></i> Ficha Técnica' : '<i class="ph ph-check-square"></i> Checklist');
+    if (!leg.dataset.checklist) leg.dataset.checklist = leg.innerHTML;
+    leg.innerHTML = mod === 'Ficha' ? LEGENDA_FICHA : leg.dataset.checklist;
+    leg.style.display = mod === 'Abastecimento' ? 'none' : 'flex';
     document.getElementById('tela-placas').style.display = 'flex'; renderizarPlacas();
 }
 function abrirListaPlacas(modulo) { window.moduloAtual = modulo || 'Checklist'; document.getElementById('busca-placa').value = ''; voltarParaPlacas(); }
@@ -389,6 +392,7 @@ function htmlPlaca(placa) {
     let p = escHtml(placa), v = window.frota[placa] || {}, oleo = ehEletrico(v) ? { cor: 'verde' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[v.tipo] || 300);
     let mot = nomeMotorista(v.motorista) || "Sem motorista";
     let abast = window.moduloAtual === 'Abastecimento';
+    if (window.moduloAtual === 'Ficha') return `<div class="placa-wrap" data-placa="${p}"><button type="button" class="placa-mercosul${placa.length > 7 ? ' placa-longa' : ''}" onclick="selecionarPlaca('${p}')" aria-label="Placa ${p}"><img class="placa-foto" alt="" src="img/placas/${p}.png" data-tentativas="img/${p}.png" onload="this.parentNode.classList.add('com-imagem')" onerror="proximaImgPlaca(this)"><span class="placa-faixa"><span class="placa-pais">BRASIL</span><span class="placa-bandeira"></span></span><span class="placa-corpo"><span class="placa-br">BR</span><span class="placa-num">${p}</span></span></button><div class="placa-legenda">${sinaisHtml(v)}</div></div>`;
     return `<div class="placa-wrap" data-placa="${p}"><button type="button" class="placa-mercosul${placa.length > 7 ? ' placa-longa' : ''}" onclick="selecionarPlaca('${p}')" aria-label="Placa ${p}"><img class="placa-foto" alt="" src="img/placas/${p}.png" data-tentativas="img/${p}.png" onload="this.parentNode.classList.add('com-imagem')" onerror="proximaImgPlaca(this)"><span class="placa-faixa"><span class="placa-pais">BRASIL</span><span class="placa-bandeira"></span></span><span class="placa-corpo"><span class="placa-br">BR</span><span class="placa-num">${p}</span></span></button>${abast ? '' : `<div class="placa-check" id="check-${p}" style="display:${feitoNaSemana(placa) ? 'flex' : 'none'}"><i class="ph-fill ph-check-circle" style="color:#10b981;"></i></div>`}<div class="placa-legenda">${abast ? `<i class="ph ph-gas-pump" style="margin:0; font-size:12px;"></i><span>${escHtml(mot)} · ${v.ult_abast && v.ult_abast.data ? dataBR(String(v.ult_abast.data).slice(0, 10)).slice(0, 5) : 'sem registro'}</span>` : `<i class="dot ${oleo.cor}"></i><span>${escHtml(mot)}</span>`}</div></div>`;
 }
 // Imagem da placa: img/placas/PLACA.png, depois img/PLACA.png; sem imagem, fica a placa desenhada em CSS
@@ -422,6 +426,7 @@ let b64Lateral = "", b64Traseira = "";
 async function selecionarPlaca(placa) {
     let v = window.frota[placa]; if (!v) { Swal.fire("Atenção", "Veículo não encontrado!", "warning"); return; }
     if (window.moduloAtual === 'Abastecimento') { abrirAbastecimento(placa); return; }
+    if (window.moduloAtual === 'Ficha') { abrirFicha(placa); return; }
     if (feitoNaSemana(placa)) {
         let r = await Swal.fire({ title: 'Atenção!', html: `O checklist da placa <b>${escHtml(placa)}</b> JÁ FOI FEITO nesta semana.<br><br>Deseja preencher um NOVO?`, icon: 'warning', showCancelButton: true, confirmButtonColor: '#1a4d2e', cancelButtonColor: '#d33', confirmButtonText: 'Sim', cancelButtonText: 'Não' });
         if (!r.isConfirmed) return;
@@ -874,7 +879,7 @@ const NOMES_MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', '
 let mesGestor = '', filtroGestor = 'todos', buscaGestor = '';
 
 function podeVerPainel() { let s = lerSessao(); return !!s && PERFIS_PAINEL.includes(String(s.perfil || '').trim().toUpperCase()); }
-function atualizarTileGestor() { let t = document.getElementById('tile-gestor'); if (t) t.style.display = podeVerPainel() ? 'flex' : 'none'; }
+function atualizarTileGestor() { ['tile-gestor', 'tile-ficha'].forEach(id => { let t = document.getElementById(id); if (t) t.style.display = podeVerPainel() ? 'flex' : 'none'; }); }
 function nomeMes(k) { let [a, m] = k.split('-'); return `${NOMES_MES[+m - 1]}/${a}`; }
 function mesAnteriorDe(k) { let [a, m] = k.split('-').map(Number); m--; if (!m) { m = 12; a--; } return `${a}-${String(m).padStart(2, '0')}`; }
 const fmtKmL = v => v ? v.toFixed(2).replace('.', ',') : '—';
@@ -1014,4 +1019,160 @@ async function abrirLembreteWhats() {
         if (!ok) { let t = document.createElement('textarea'); t.value = r.value; document.body.appendChild(t); t.select(); try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); }
         mostrarToast(ok ? "<i class='ph ph-check-circle'></i> Mensagem copiada: cole no grupo" : "<i class='ph ph-warning'></i> Não deu para copiar", ok ? "#059669" : "#dc2626");
     }
+}
+
+/* =========================================================
+   FICHA TÉCNICA (ADMIN e GERENTE)
+   Semáforos: óleo e rodízio por KM que falta; kit relação e pneus pelo % da vida
+   (verde < 60%, amarelo 60–85%, vermelho a partir de 85%). Pneu marcado CARECA no
+   último checklist fica vermelho mesmo com pouco KM.
+   ========================================================= */
+const VIDA_RELACAO_KM = 20000; // vida estimada do kit relação da moto
+const ORDEM_COR = { cinza: 0, verde: 1, amar: 2, verm: 3 };
+const LEGENDA_FICHA = `<span><i class="ph ph-drop"></i> Óleo</span><span><i class="ph ph-link-simple"></i> Relação</span><span><i class="ph ph-tire"></i> Pneus</span><span><i class="ph ph-arrows-clockwise"></i> Rodízio</span><span><i class="dot verde"></i>ok <i class="dot amar"></i>atenção <i class="dot verm"></i>trocar</span>`;
+function corPct(pct) { return pct >= 85 ? 'verm' : (pct >= 60 ? 'amar' : 'verde'); }
+function piorCor(cores) { return cores.reduce((a, c) => ORDEM_COR[c] > ORDEM_COR[a] ? c : a, 'cinza'); }
+function vidaPneuKm(tipo, pos) { return tipo === 'MOTO' ? VIDA_PNEU_MOTO_KM[pos] : VIDA_PNEU_CARRO_KM; }
+
+// Situação de cada pneu: KM rodado desde a troca + estado do último checklist
+function pneusDoVeiculo(v) {
+    let k = numKm(v.km_atual);
+    return posicoesPneu(v.tipo).map((p, i) => {
+        let b = baseTrocaPneu(v, p.id), kmT = numKm(b.km), estado = (v.ultimo && v.ultimo.pneus && v.ultimo.pneus[i]) || '';
+        let rodado = kmT && k >= kmT ? k - kmT : null, pct = rodado !== null ? Math.round(rodado / vidaPneuKm(v.tipo, p.id) * 100) : null;
+        let cor = pct !== null ? corPct(pct) : 'cinza';
+        if (/CARECA/.test(estado)) cor = 'verm'; else if (cor === 'cinza' && estado) cor = /NOVO|BOAS/.test(estado) ? 'verde' : 'cinza';
+        return { id: p.id, nome: p.n, kmTroca: kmT, data: b.data || '', estado, rodado, pct, cor };
+    });
+}
+function statusVeiculo(v) {
+    let k = numKm(v.km_atual), st = {};
+    st.oleo = ehEletrico(v) ? null : situacaoPrazo(numKm(v.km_oleo), k, ALERTA_OLEO_KM[v.tipo]);
+    if (v.tipo === 'MOTO') {
+        let kr = numKm(v.km_relacao), rod = kr && k >= kr ? k - kr : null, pct = rod !== null ? Math.round(rod / VIDA_RELACAO_KM * 100) : null;
+        st.relacao = { cor: pct !== null ? corPct(pct) : 'cinza', rodado: rod, pct, km: kr, txt: rod !== null ? `Rodando ${fmtKm(rod)} km` : 'Sem KM da última troca' };
+    } else st.rodizio = situacaoPrazo(numKm(v.km_rodizio), k, ALERTA_RODIZIO_KM);
+    st.pneusLista = pneusDoVeiculo(v);
+    st.pneus = { cor: piorCor(st.pneusLista.map(p => p.cor)) };
+    return st;
+}
+function sinaisHtml(v) {
+    let st = statusVeiculo(v), s = (ic, cor, tit) => `<span class="sinal ${cor}" title="${tit}"><i class="ph ${ic}"></i></span>`;
+    return `<span class="sinais">${st.oleo ? s('ph-drop', st.oleo.cor, 'Óleo') : ''}${st.relacao ? s('ph-link-simple', st.relacao.cor, 'Kit relação') : ''}${s('ph-tire', st.pneus.cor, 'Pneus')}${st.rodizio ? s('ph-arrows-clockwise', st.rodizio.cor, 'Rodízio') : ''}</span>`;
+}
+function pill(cor, txt) { return `<span class="pill ${cor}">${escHtml(txt)}</span>`; }
+function barraVida(pct) { if (pct === null || pct === undefined) return ''; let c = { verde: 'var(--sem-verde)', amar: 'var(--sem-amar)', verm: 'var(--sem-verm)' }[corPct(pct)]; return `<div class="barra-vida"><span style="width:${Math.min(pct, 100)}%; background:${c};"></span></div>`; }
+function linhaFi(rot, val) { return `<div class="fi-linha"><span>${rot}</span><b>${val}</b></div>`; }
+function idDrive(url) { let m = String(url || '').match(/\/d\/([\w-]{10,})/) || String(url || '').match(/[?&]id=([\w-]{10,})/); return m ? m[1] : ''; }
+
+let FI = null; // placa aberta na ficha
+async function garantirPainel() {
+    if (window.painelGestor) return;
+    try { window.painelGestor = JSON.parse(localStorage.getItem(CHAVE_PAINEL)); } catch (e) {}
+    if (navigator.onLine) { try { let r = await chamarAPI({ acao: 'painel' }); if (r.sucesso) { window.painelGestor = r; try { localStorage.setItem(CHAVE_PAINEL, JSON.stringify(r)); } catch (e) {} } } catch (e) {} }
+}
+function abrirFicha(placa) {
+    if (!podeVerPainel() || !window.frota[placa]) return;
+    FI = placa; let v = window.frota[placa];
+    document.getElementById('fi-texto-placa').innerText = placa;
+    document.getElementById('fi-texto-modelo').innerText = v.modelo ? '· ' + v.modelo : '';
+    renderizarFicha();
+    esconderTodasTelas(); document.getElementById('tela-ficha').style.display = 'flex';
+    if (!window.painelGestor) garantirPainel().then(() => { if (FI === placa && document.getElementById('tela-ficha').style.display === 'flex') renderizarFicha(); });
+}
+
+function renderizarFicha() {
+    let v = window.frota[FI]; if (!v) return;
+    let st = statusVeiculo(v), k = numKm(v.km_atual), moto = v.tipo === 'MOTO', ed = id => `<button type="button" id="btn-editar-${id}" onclick="editarFicha('${id}')"><i class="ph ph-pencil-simple"></i> Editar</button>`;
+    let cab = (ic, tit, id) => `<div class="fi-cab"><h3 class="card-titulo"><i class="ph ${ic}"></i> ${tit}</h3>${id ? ed(id) : ''}</div>`;
+    let ult = v.ultimo && v.ultimo.data ? `${dataBR(String(v.ultimo.data).slice(0, 10))}${v.ultimo.usuario ? ' · ' + escHtml(v.ultimo.usuario) : ''}` : 'nenhum ainda';
+    let ua = v.ult_abast || {}, mesAt = chaveMesDe(new Date());
+    let M = (window.painelGestor && window.painelGestor.mensal) || null, vm = M && M[mesAt] && M[mesAt].veiculos[FI];
+
+    // Óleo
+    let oleo = ehEletrico(v) ? `${cab('ph-drop', 'Óleo')}<p class="nota-gerente" style="margin:0;">Veículo elétrico: não tem troca de óleo.</p>`
+        : `${cab('ph-drop', 'Óleo', 'oleo')}${linhaFi('KM atual', fmtKm(k) + ' km')}${linhaFi('Próxima troca', v.km_oleo ? fmtKm(v.km_oleo) + ' km' : '—')}${linhaFi('Status troca', pill(st.oleo.cor, st.oleo.txt))}`;
+    // Kit relação
+    let rel = moto ? `<div class="card">${cab('ph-link-simple', 'Kit Relação', 'relacao')}${linhaFi('KM última troca', st.relacao.km ? fmtKm(st.relacao.km) + ' km' : '—')}${linhaFi('Status troca', pill(st.relacao.cor, st.relacao.txt))}${barraVida(st.relacao.pct)}${st.relacao.pct !== null ? `<p class="nota-gerente" style="margin:4px 0 0;">${st.relacao.pct}% da vida estimada (${fmtKm(VIDA_RELACAO_KM)} km)</p>` : ''}</div>` : '';
+    // Pneus
+    const ROT_COR = { verde: 'Em dia', amar: 'Atenção', verm: 'Perto do fim', cinza: 'Sem dados' };
+    let pneus = st.pneusLista.map(p => `<div class="fi-pneu"><div class="fi-pneu-tit"><b>${p.nome}</b>${pill(p.cor, /CARECA/.test(p.estado) ? 'Careca' : ROT_COR[p.cor])}</div>
+        ${linhaFi('Estado (último checklist)', p.estado ? (ESTADOS_PNEU.find(e => e.v === p.estado) || { t: p.estado }).t : '—')}${linhaFi('Data troca', p.data ? dataBR(p.data) : '—')}${linhaFi('KM troca', p.kmTroca ? fmtKm(p.kmTroca) + ' km' : '—')}${linhaFi('Status', p.rodado !== null ? `${fmtKm(p.rodado)} km rodados` : '—')}${barraVida(p.pct)}</div>`).join('');
+    let rod = !moto ? `<div class="fi-pneu fi-rodizio"><div class="fi-pneu-tit"><b><i class="ph ph-arrows-clockwise"></i> Rodízio</b>${pill(st.rodizio.cor, st.rodizio.falta > 0 ? `Falta ${fmtKm(st.rodizio.falta)} km` : st.rodizio.txt)}</div>${linhaFi('Próximo rodízio (KM)', v.km_rodizio ? fmtKm(v.km_rodizio) + ' km' : '—')}</div>` : '';
+    // Média por mês (últimos 6)
+    let mediaMes = '<p class="nota-gerente" style="margin:0;"><i class="ph ph-spinner ph-spin"></i> Carregando...</p>';
+    if (M) {
+        let meses = []; let m = mesAt; for (let i = 0; i < 6; i++) { meses.push(m); m = mesAnteriorDe(m); }
+        let linhas = meses.map(mm => { let x = M[mm] && M[mm].veiculos[FI]; return x ? { mm, lt: x.gasolina + x.alcool, gas: x.gasolina, alc: x.alcool, km: x.km, media: x.lp ? x.km / x.lp : 0 } : null; }).filter(Boolean);
+        mediaMes = linhas.length ? `<table class="tabela-consumo"><thead><tr><th>Mês</th><th class="num">Litros</th><th class="num">KM</th><th class="num">km/L</th></tr></thead><tbody>${linhas.map((l, i) => `<tr><td><b>${nomeMes(l.mm)}</b>${l.gas && l.alc ? `<small>G ${fmtLitros(l.gas)} · A ${fmtLitros(l.alc)}</small>` : `<small>${l.alc ? 'álcool' : 'gasolina'}</small>`}</td><td class="num">${fmtLitros(l.lt)}</td><td class="num">${l.km ? fmtKm(l.km) : '—'}</td><td class="num"><b>${fmtKmL(l.media)}</b>${linhas[i + 1] ? `<small>${variacao(l.media, linhas[i + 1].media, false)}</small>` : ''}</td></tr>`).join('')}</tbody></table>`
+            : '<p class="nota-gerente" style="margin:0;">Sem abastecimentos nos últimos 6 meses.</p>';
+    }
+    // Fotos
+    let foto = (url, rot) => { let id = idDrive(url); return `<div class="fi-foto"><span>${rot}</span>${id ? `<a href="${escHtml(url)}" target="_blank" rel="noopener"><img src="https://drive.google.com/thumbnail?id=${id}&sz=w600" alt="${rot}" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'foto-placeholder',textContent:'Abrir foto'}))"></a>` : '<div class="foto-placeholder">Aguardando foto...</div>'}</div>`; };
+    let mesFoto = v.mes_foto ? (v.mes_foto === mesAt ? 'deste mês' : 'de ' + nomeMes(v.mes_foto)) : '';
+
+    document.getElementById('conteudo-ficha').innerHTML = `
+    <div class="card">${cab('ph-clipboard-text', 'Dados Básicos', 'dados')}
+        ${linhaFi('Tipo', moto ? 'Moto' : 'Carro')}${linhaFi('Modelo', escHtml(v.modelo || '—'))}${linhaFi('Motorista', escHtml(v.motorista || '—'))}${linhaFi('KM atual', k ? fmtKm(k) + ' km' : '—')}${linhaFi('Último checklist', ult)}</div>
+    <div class="card">${oleo}</div>
+    ${rel}
+    <div class="card">${cab('ph-tire', 'Pneus', 'pneus')}${pneus}${rod}</div>
+    <div class="card">${cab('ph-gas-pump', 'Abastecimento')}
+        ${ua.data ? `${linhaFi('Último', dataHoraBR(ua.data))}${linhaFi('KM', fmtKm(ua.km))}${ua.litros ? linhaFi('Litros', fmtLitros(ua.litros) + ' L · ' + ((COMBUSTIVEIS.find(c => c.v === ua.combustivel) || {}).t || ua.combustivel || '')) : ''}${ua.media ? linhaFi('Média', fmtMedia(ua.media) + ' km/L') : ''}` : '<p class="nota-gerente" style="margin:0 0 8px;">Nenhum abastecimento registrado.</p>'}
+        ${vm ? `<div class="fi-mes">${linhaFi('Gasto no mês', `${fmtLitros(vm.gasolina + vm.alcool)} L`)}${vm.gasolina && vm.alcool ? linhaFi('', `G ${fmtLitros(vm.gasolina)} · A ${fmtLitros(vm.alcool)}`) : ''}${linhaFi('Média do mês', fmtKmL(vm.lp ? vm.km / vm.lp : 0) + ' km/L')}</div>` : ''}</div>
+    <div class="card">${cab('ph-chart-bar', 'Média de combustível por mês')}${mediaMes}</div>
+    <div class="card">${cab('ph-camera', 'Fotos do Mês')}${mesFoto ? `<p class="nota-gerente" style="margin:-6px 0 8px;">Fotos ${mesFoto}</p>` : ''}<div class="fi-fotos">${foto(v.foto_lateral, 'Lateral')}${foto(v.foto_traseira, 'Traseira')}</div></div>
+    <div class="card">${cab('ph-file-pdf', 'Documentação')}${v.link_documento ? `<a class="btn-principal fi-doc" href="${escHtml(v.link_documento)}" target="_blank" rel="noopener"><i class="ph ph-download-simple"></i> Abrir PDF do Documento</a>` : '<p class="nota-gerente" style="margin:0;">Sem documento cadastrado (coluna link_documento).</p>'}</div>`;
+}
+
+/* ---------- Edição (ADMIN e GERENTE) ---------- */
+function campoSw(id, rot, tipo, valor, extra) { return `<label class="swal-campo-label">${rot}</label><input id="${id}" type="${tipo}" ${tipo === 'number' ? 'inputmode="numeric"' : ''} class="swal2-input swal-campo" value="${escHtml(valor == null ? '' : valor)}" ${extra || ''}>`; }
+async function editarFicha(secao) {
+    let v = window.frota[FI], k = numKm(v.km_atual), html = '', titulo = '', pre;
+    let erro = m => { Swal.showValidationMessage(m); return false; };
+    if (secao === 'dados') {
+        titulo = 'Dados Básicos';
+        html = `${campoSw('ed-mot', 'Motorista', 'text', v.motorista, 'list="lista-mot-ed" placeholder="Ex: 216 - Elder"')}<datalist id="lista-mot-ed">${(window.listaMotoristas || []).map(m => `<option value="${escHtml(m)}">`).join('')}</datalist>${campoSw('ed-km', 'KM atual', 'number', k || '')}<p class="nota-gerente" style="text-align:left;">Diminuir o KM só para corrigir erro de digitação.</p>`;
+        pre = () => { let mot = document.getElementById('ed-mot').value.replace(/["<>]/g, '').trim(), km = numKm(document.getElementById('ed-km').value); if (!km) return erro('Informe o KM atual.'); return { motorista: mot, km_atual: km }; };
+    } else if (secao === 'oleo') {
+        titulo = 'Óleo'; html = `${campoSw('ed-oleo', 'Próxima troca (KM)', 'number', numKm(v.km_oleo) || '')}<p class="nota-gerente" style="text-align:left;">KM atual: ${fmtKm(k)}. Pode ser menor (fica vencido).</p>`;
+        pre = () => ({ km_oleo: numKm(document.getElementById('ed-oleo').value) });
+    } else if (secao === 'relacao') {
+        titulo = 'Kit Relação'; html = `${campoSw('ed-rel', 'KM da última troca', 'number', numKm(v.km_relacao) || '')}<p class="nota-gerente" style="text-align:left;">KM atual: ${fmtKm(k)}.</p>`;
+        pre = () => { let n = numKm(document.getElementById('ed-rel').value); if (k && n > k) return erro(`Não pode ser maior que o KM atual (${fmtKm(k)}).`); return { km_relacao: n }; };
+    } else if (secao === 'pneus') {
+        titulo = 'Pneus';
+        html = posicoesPneu(v.tipo).map(p => { let b = baseTrocaPneu(v, p.id); return `<p class="ed-sub">${p.n}</p><div class="ed-duas"><div>${campoSw('ed-km-' + p.id, 'KM troca', 'number', numKm(b.km) || '')}</div><div>${campoSw('ed-dt-' + p.id, 'Data troca', 'date', b.data || '', `max="${hojeISO()}"`)}</div></div>`; }).join('')
+            + (v.tipo === 'CARRO' ? `<p class="ed-sub">Rodízio</p>${campoSw('ed-rod', 'Próximo rodízio (KM)', 'number', numKm(v.km_rodizio) || '')}` : '');
+        pre = () => {
+            let pneus = {};
+            for (let p of posicoesPneu(v.tipo)) {
+                let km = numKm(document.getElementById('ed-km-' + p.id).value), dt = document.getElementById('ed-dt-' + p.id).value;
+                if (k && km > k) return erro(`${p.n}: KM da troca maior que o KM atual (${fmtKm(k)}).`);
+                pneus[p.id] = { km, data: dt };
+            }
+            let r = { pneus }; if (v.tipo === 'CARRO') r.km_rodizio = numKm(document.getElementById('ed-rod').value);
+            return r;
+        };
+    }
+    let r = await Swal.fire({ title: `Editar ${titulo}`, html: `<div class="ed-form">${html}</div>`, showCancelButton: true, confirmButtonText: 'Salvar', cancelButtonText: 'Cancelar', confirmButtonColor: '#1a4d2e', focusConfirm: false, preConfirm: pre });
+    if (!r.isConfirmed) return;
+    let campos = r.value;
+    if (secao === 'dados' && k && campos.km_atual < k) {
+        let c = await Swal.fire({ icon: 'warning', title: 'Diminuir o KM?', html: `De <b>${fmtKm(k)}</b> para <b style="color:#dc2626">${fmtKm(campos.km_atual)}</b>.<br>Use só para corrigir erro de digitação.`, showCancelButton: true, confirmButtonText: 'Corrigir mesmo', cancelButtonText: 'Cancelar', confirmButtonColor: '#dc2626' });
+        if (!c.isConfirmed) return;
+    }
+    let pl = { acao: 'salvar_ficha', tipo: v.tipo, placa: FI, campos };
+    if (!(await adicionarNaFila(pl))) return;
+    // aplica no celular na hora
+    if ('motorista' in campos) v.motorista = campos.motorista;
+    if ('km_atual' in campos) v.km_atual = campos.km_atual;
+    if ('km_oleo' in campos) v.km_oleo = campos.km_oleo;
+    if ('km_relacao' in campos) v.km_relacao = campos.km_relacao;
+    if ('km_rodizio' in campos) v.km_rodizio = campos.km_rodizio;
+    for (let pos in (campos.pneus || {})) gravarTrocaPneuLocal(v, pos, { km: campos.pneus[pos].km, data: campos.pneus[pos].data });
+    salvarCacheLocal(); renderizarFicha();
+    let res = await aguardarEnvio(pl._localId);
+    if (res === 'enviado') { Swal.close(); mostrarToast("<i class='ph ph-check-circle'></i> Ficha atualizada na planilha", "#059669"); }
+    else Swal.fire({ icon: 'warning', title: 'Alteração guardada', html: res === 'offline' ? 'Sem internet: vai para a planilha quando o sinal voltar.' : 'Ainda não confirmada. O app continua tentando (veja o aviso no topo).', confirmButtonColor: '#1a4d2e' });
 }

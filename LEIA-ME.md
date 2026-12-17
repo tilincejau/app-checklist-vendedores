@@ -53,12 +53,17 @@ PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 
 - `SUGESTAO_OLEO_KM` moto 1.000 / carro 10.000 — botão "KM atual + X". **Confira o intervalo real das motos.**
 - `VIDA_PNEU_MOTO_KM` dianteiro 18.000 / traseiro 12.000 — base da barra de vida e da sugestão (<15% Novo, <85% Boas, senão Careca).
 - `VIDA_PNEU_CARRO_KM` 40.000 — mesma regra, para cada um dos 4 pneus do carro (só depois que a troca do pneu for registrada).
+- `VIDA_RELACAO_KM` 20.000 — vida estimada do kit relação da moto (semáforo e barra da Ficha Técnica).
 - `LIMITE_LITROS` moto 20 / carro 70 — acima disso o abastecimento pede confirmação.
 - `SALTO_KM_MAX` moto 3.000 / carro 5.000 — pede confirmação se o KM subir mais que isso.
 - Veículo com "EV" ou "ELÉTRICO" no modelo não tem bloco de óleo.
 
 ## Ao atualizar o Apps Script
-Cole de novo **os quatro** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs e Painel.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v5).
+Cole de novo **os quatro** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs e Painel.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v6).
 
 ## Painel do Gestor
 Aparece só para quem tem **ADMIN** ou **GERENTE** na coluna `perfil` da aba Usuarios (o servidor também confere). Quem já estava logado precisa sair e entrar de novo para o botão aparecer.
+
+## Ficha Técnica
+Só ADMIN e GERENTE. Toda edição feita pela ficha fica registrada na aba **Log_Edicoes_Ficha** (data, usuário, placa, campo, de, para), criada sozinha.
+Semáforos: óleo e rodízio pelo KM que falta; kit relação e pneus pelo % da vida estimada (verde < 60%, amarelo 60–85%, vermelho a partir de 85%). Pneu marcado CARECA no último checklist fica vermelho.
