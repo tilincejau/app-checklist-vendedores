@@ -645,3 +645,5 @@ button[id^="btn-editar"]:hover { background: #d1fae5 !important; }
 .ed-sub { font-size: 13px; font-weight: 700; color: var(--primary-color); margin: 14px 0 0; border-top: 1px dashed #e5e7eb; padding-top: 10px; }
 .ed-sub:first-child { margin-top: 0; border-top: none; padding-top: 0; }
 .ed-duas { display: flex; gap: 8px; } .ed-duas > div { flex: 1; min-width: 0; }
+/* cm-v10: linha do licenciamento/IPVA numa linha só */
+.doc-linha .txt-status { font-weight: 700; }

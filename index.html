@@ -48,7 +48,7 @@
             <button class="tile-menu" onclick="abrirListaPlacas('Checklist')"><span class="tile-icone"><i class="ph ph-check-square"></i></span><b>Checklist</b><small>Inspeção semanal</small></button>
             <button class="tile-menu" onclick="abrirListaPlacas('Abastecimento')"><span class="tile-icone"><i class="ph ph-gas-pump"></i></span><b>Abastecimento</b><small>Gasolina e álcool</small></button>
             <button class="tile-menu" type="button" id="tile-ficha" onclick="abrirListaPlacas('Ficha')" style="display:none;"><span class="tile-icone"><i class="ph ph-file-text"></i></span><b>Ficha Técnica</b><small>Óleo, relação, pneus</small></button>
-            <button class="tile-menu tile-off" type="button" onclick="emBreve()"><span class="tile-icone"><i class="ph ph-identification-card"></i></span><b>Licenc. e IPVA</b><small>Em breve</small></button>
+            <button class="tile-menu" type="button" onclick="abrirDocumentos()"><span class="tile-icone"><i class="ph ph-identification-card"></i></span><b>Licenc. e IPVA</b><small>Vencimentos</small></button>
             <button class="tile-menu tile-largo" id="tile-gestor" onclick="abrirPainelGestor()" style="display:none;"><span class="tile-icone" style="background:#eff6ff; color:#1e40af;"><i class="ph ph-chart-line-up"></i></span><span><b>Painel do Gestor</b><small>Consumo km/L, gasolina e álcool, checklists da semana</small></span></button>
         </div>
         <button class="btn-secundario" style="margin-bottom: 10px; border: 1.5px dashed var(--primary-color); color: var(--primary-color); background: transparent;" onclick="forcarSincronizacaoManual()" id="btn-sync-manual"><i class="ph ph-arrows-clockwise"></i> Sincronizar Dados</button>
@@ -90,6 +90,14 @@
         <h2 class="titulo-tela" style="font-size:18px; margin-bottom: 10px;"><i class="ph ph-gas-pump"></i> Abastecimento</h2>
         <div class="alerta-veiculo">Veículo: <span id="ab-texto-placa" style="font-weight: 700;"></span> <span id="ab-texto-modelo" style="font-weight: 500;"></span></div>
         <div id="form-abastecimento"></div>
+    </div>
+
+    <!-- LICENCIAMENTO E IPVA -->
+    <div id="tela-documentos" class="app-container" style="display: none;">
+        <header class="topo-app"><img src="img/logo.png" onerror="this.onerror=null;this.src='https://i.postimg.cc/x1Dpgf8n/capa-app-logistica-(400-x-400-px)-(2).png'" alt="Lince" class="topo-logo"><b class="topo-titulo">Lince Carros e Motos</b><button type="button" class="status-conexao" onclick="forcarSincronizacaoManual()"></button></header>
+        <button class="btn-secundario" onclick="voltarParaMenu()"><i class="ph ph-arrow-left"></i> Voltar ao Menu</button>
+        <h2 class="titulo-tela" style="margin-bottom:12px;"><i class="ph ph-identification-card"></i> Licenciamento e IPVA</h2>
+        <div id="conteudo-documentos"></div>
     </div>
 
     <!-- FICHA TÉCNICA (ADMIN e GERENTE) -->
@@ -136,6 +144,6 @@
     </div>
     <input type="file" id="foto-camera-fallback" accept="image/*" capture="environment" style="display:none;" onchange="processarFoto(this, fotoAlvoCamera)">
 
-    <script src="script.js?v=10"></script>
+    <script src="script.js?v=11"></script>
 </body>
 </html>

@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v9";
+const APP_BUILD = "cm-v10";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -87,7 +87,7 @@ function situacaoPrazo(kmPrazo, kmAtual, alerta) {
    CACHE LOCAL E FILA OFFLINE (IndexedDB)
    ========================================================= */
 function salvarCacheLocal() {
-    try { localStorage.setItem(CHAVE_BD, JSON.stringify({ sucesso: true, frota: window.frota, motoristas: window.listaMotoristas, historico: window.historicoChecklist, hist_abast: window.histAbast, versao_backend: window.versaoServidor || "" })); }
+    try { localStorage.setItem(CHAVE_BD, JSON.stringify({ sucesso: true, frota: window.frota, motoristas: window.listaMotoristas, historico: window.historicoChecklist, hist_abast: window.histAbast, documentos: window.documentos, versao_backend: window.versaoServidor || "" })); }
     catch (e) { console.warn("Cache local não salvo:", e); }
 }
 
@@ -246,6 +246,7 @@ function atualizarVariaveisGlobais(res) {
     window.listaMotoristas = res.motoristas || [];
     window.historicoChecklist = res.historico || [];
     window.histAbast = res.hist_abast || [];
+    window.documentos = res.documentos || window.documentos || {};
     window.versaoServidor = res.versao_backend || window.versaoServidor || '';
     mostrarVersoes();
     renderizarMeusVeiculos();
@@ -304,7 +305,7 @@ async function fazerLogin() {
     }
     btn.innerHTML = "<i class='ph ph-sign-in'></i> Entrar"; btn.disabled = false; atualizarStatusConexao();
 }
-function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist', 'tela-abastecimento', 'tela-gestor', 'tela-ficha'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
+function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist', 'tela-abastecimento', 'tela-gestor', 'tela-ficha', 'tela-documentos'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
 async function sairDaConta() {
     let pend = qtdPendencias();
     if (pend > 0) {
@@ -1181,13 +1182,15 @@ const ALERTAS = {
     oleo: { nome: 'Óleos', icone: 'ph-drop', secao: 'oleo', verbo: ['vencido', 'vencidos', 'a vencer'] },
     relacao: { nome: 'Kit Relação', icone: 'ph-link-simple', secao: 'relacao', verbo: ['para trocar', 'para trocar', 'em atenção'] },
     pneus: { nome: 'Pneus', icone: 'ph-tire', secao: 'pneus', verbo: ['para trocar', 'para trocar', 'em atenção'] },
-    rodizio: { nome: 'Rodízio', icone: 'ph-arrows-clockwise', secao: 'pneus', verbo: ['vencido', 'vencidos', 'a vencer'] }
+    rodizio: { nome: 'Rodízio', icone: 'ph-arrows-clockwise', secao: 'pneus', verbo: ['vencido', 'vencidos', 'a vencer'] },
+    documentos: { nome: 'Licenc. e IPVA', icone: 'ph-identification-card', secao: 'documentos', verbo: ['vencido', 'vencidos', 'a vencer'] }
 };
 const NIVEL_DA_COR = { verm: 'vencido', amar: 'alerta', verde: 'ok', cinza: 'sem' };
 let alertaAberto = null, filtroAlertaAtual = 'atencao';
 
 function itensDoAlerta(tipo) {
     const peso = { vencido: 0, alerta: 1, ok: 2, sem: 3 };
+    if (tipo === 'documentos') return itensDocumentos();
     let itens = [];
     Object.keys(window.frota).forEach(p => {
         let v = window.frota[p], k = numKm(v.km_atual), st = statusVeiculo(v);
@@ -1260,7 +1263,106 @@ async function atualizarItemAlerta(placa) {
     let tipo = alertaAberto; if (!tipo || !window.frota[placa]) return;
     document.getElementById('modal-alertas').style.display = 'none'; // o pop-up de edição fica por cima
     FI = placa;
-    await editarFicha(ALERTAS[tipo].secao);
+    if (tipo === 'documentos') await editarDocumento(placa); else await editarFicha(ALERTAS[tipo].secao);
     alertaAberto = tipo; renderizarAlertas(); renderizarListaAlertas();
     document.getElementById('modal-alertas').style.display = 'flex';
+}
+
+/* =========================================================
+   LICENCIAMENTO E IPVA (aba "Documentos")
+   licenciamento_ano / ipva_ano = ano do último pago. Vencimento do próximo pelo FINAL DA PLACA
+   (calendário de SP, carros e motos). Semáforo: vermelho = vencido · amarelo = até 30 dias · verde = em dia.
+   Todos veem; só ADMIN e GERENTE atualizam.
+   ========================================================= */
+const LIMITE_DOC_DIAS = 30;
+const DOC_SUBS = { licenciamento: 'Licenciamento', ipva: 'IPVA' };
+const LIC_MES = { 1: 7, 2: 7, 3: 8, 4: 8, 5: 9, 6: 9, 7: 10, 8: 10, 9: 11, 0: 12 };              // licenciamento: mês pelo final (paga até o último dia)
+const IPVA_DIA_JAN = { 1: 12, 2: 13, 3: 14, 4: 15, 5: 16, 6: 19, 7: 20, 8: 21, 9: 22, 0: 23 };  // IPVA: dia de janeiro pelo final (confira todo ano na Sefaz-SP)
+let filtroDocs = 'atencao', buscaDocs = '';
+function finalPlaca(p) { let m = String(p || '').match(/(\d)[^\d]*$/); return m ? +m[1] : null; }
+function diasAte(d) { let h = new Date(); h.setHours(0, 0, 0, 0); return Math.round((d.getTime() - h.getTime()) / 86400000); }
+function txtDias(n) { return n === 1 ? '1 dia' : n + ' dias'; }
+function fmtDataCurta(d) { return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; }
+function vencimentoDoc(sub, placa, ano) {
+    let f = finalPlaca(placa); if (f === null || !ano) return null;
+    return sub === 'licenciamento' ? new Date(ano, LIC_MES[f], 0) : new Date(ano, 0, IPVA_DIA_JAN[f]);
+}
+function statusDoc(placa, sub) {
+    let d = (window.documentos || {})[placa] || {}, ult = sub === 'licenciamento' ? d.lic_ano : d.ipva_ano;
+    if (!ult) return { nivel: 'sem', ordem: 0, nome: DOC_SUBS[sub], texto: 'sem o ano do último pago', detalhe: '' };
+    let prox = ult + 1, v = vencimentoDoc(sub, placa, prox);
+    if (!v) return { nivel: 'sem', ordem: 0, nome: DOC_SUBS[sub], texto: 'placa sem número final', detalhe: '' };
+    let n = diasAte(v), base = { nome: `${DOC_SUBS[sub]} ${prox}`, ordem: n, detalhe: `Vence ${fmtDataCurta(v)} (final ${finalPlaca(placa)})` };
+    if (n < 0) return Object.assign(base, { nivel: 'vencido', texto: `vencido há ${txtDias(-n)}` });
+    if (n <= LIMITE_DOC_DIAS) return Object.assign(base, { nivel: 'alerta', texto: n === 0 ? 'vence hoje' : `faltam ${txtDias(n)}` });
+    return Object.assign(base, { nivel: 'ok', texto: `faltam ${txtDias(n)}` });
+}
+function placasDocs() { return [...new Set(Object.keys(window.documentos || {}).concat(Object.keys(window.frota || {})))].filter(p => window.frota[p] || (window.documentos || {})[p]).sort(); }
+// usado também pelo card "Licenc. e IPVA" dos Alertas da Frota
+function itensDocumentos() {
+    const peso = { vencido: 0, alerta: 1, ok: 2, sem: 3 };
+    return placasDocs().flatMap(p => Object.keys(DOC_SUBS).map(sub => { let s = statusDoc(p, sub); return { placa: p, sub: s.nome, nivel: s.nivel, ordem: s.ordem, texto: s.texto.charAt(0).toUpperCase() + s.texto.slice(1), detalhe: s.detalhe }; }))
+        .sort((a, b) => (peso[a.nivel] - peso[b.nivel]) || (a.ordem - b.ordem) || a.placa.localeCompare(b.placa));
+}
+function piorDoc(p) { let s = Object.keys(DOC_SUBS).map(sub => statusDoc(p, sub).nivel); return s.includes('vencido') ? 'vencido' : s.includes('alerta') ? 'alerta' : s.includes('sem') ? 'sem' : 'ok'; }
+
+function abrirDocumentos() { esconderTodasTelas(); document.getElementById('tela-documentos').style.display = 'flex'; renderizarDocumentos(); window.scrollTo(0, 0); }
+function filtrarDocs(f) { filtroDocs = f; renderizarDocumentos(); }
+function buscarDocs(v) { buscaDocs = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); document.querySelectorAll('#lista-docs .card-doc').forEach(el => { el.style.display = !buscaDocs || el.dataset.placa.includes(buscaDocs) ? '' : 'none'; }); }
+function renderizarDocumentos() {
+    let alvo = document.getElementById('conteudo-documentos'); if (!alvo) return;
+    let placas = placasDocs();
+    if (!placas.length) { alvo.innerHTML = `<div class="card"><p class="lista-alertas-vazia">Sincronize para carregar os veículos.</p></div>`; return; }
+    let c = { vencido: 0, alerta: 0, ok: 0, sem: 0 }; itensDocumentos().forEach(i => c[i.nivel]++);
+    const peso = { vencido: 0, alerta: 1, sem: 2, ok: 3 };
+    let lista = placas.map(p => ({ p, n: piorDoc(p), ordem: Math.min(...Object.keys(DOC_SUBS).map(sub => { let s = statusDoc(p, sub); return s.nivel === 'sem' ? 99999 : s.ordem; })) }))
+        .filter(x => filtroDocs === 'todos' || (filtroDocs === 'atencao' ? (x.n === 'vencido' || x.n === 'alerta') : x.n === filtroDocs))
+        .sort((a, b) => (peso[a.n] - peso[b.n]) || (a.ordem - b.ordem) || a.p.localeCompare(b.p));
+    let filtros = [['atencao', `Atenção (${placas.filter(p => ['vencido', 'alerta'].includes(piorDoc(p))).length})`], ['todos', `Todos (${placas.length})`], ['sem', `Sem ano (${placas.filter(p => piorDoc(p) === 'sem').length})`]];
+    alvo.innerHTML = `
+      <div class="kpis">
+        <div class="kpi"><small>Vencidos</small><b style="color:var(--sem-verm)">${c.vencido}</b><span class="var neutro">&nbsp;</span></div>
+        <div class="kpi"><small>Vencem em 30 dias</small><b style="color:#b45309">${c.alerta}</b><span class="var neutro">&nbsp;</span></div>
+        <div class="kpi"><small>Em dia</small><b style="color:var(--sem-verde)">${c.ok}</b><span class="var neutro">${c.sem ? c.sem + ' sem ano' : '&nbsp;'}</span></div>
+      </div>
+      <div class="filtro-grupos">${filtros.map(f => `<button type="button" class="${f[0] === filtroDocs ? 'ativo' : ''}" onclick="filtrarDocs('${f[0]}')">${f[1]}</button>`).join('')}</div>
+      <input type="search" class="input-campo" placeholder="Buscar placa..." value="${escHtml(buscaDocs)}" oninput="buscarDocs(this.value)" style="margin-bottom:12px;">
+      <div id="lista-docs">${lista.length ? lista.map(x => htmlCardDoc(x.p)).join('') : `<div class="card"><p class="lista-alertas-vazia"><i class="ph-fill ph-check-circle" style="color:var(--sem-verde); font-size:28px; display:block; margin:0 auto 6px;"></i>Nenhum veículo nesta lista.</p></div>`}</div>
+      <p class="nota-gerente">Vencimento pelo final da placa (calendário de SP). Licenciamento: julho (final 1-2) a dezembro (final 0). IPVA: janeiro, dia conforme o final. Amarelo = vence em até ${LIMITE_DOC_DIAS} dias.</p>`;
+    if (buscaDocs) buscarDocs(buscaDocs);
+}
+function htmlCardDoc(p) {
+    let v = (window.frota || {})[p] || {}, f = finalPlaca(p);
+    let linha = sub => { let s = statusDoc(p, sub); return `<div class="doc-linha ${s.nivel}"><span class="bolinha"></span><div><b>${s.nome}</b><span class="txt-status">: ${s.texto}</span></div></div>`; };
+    return `<div class="card card-doc" data-placa="${escHtml(p)}">
+        <div class="card-doc-topo"><div><b class="card-doc-placa">${escHtml(p)}</b><small>${escHtml(v.modelo || '')}${v.modelo ? ' · ' : ''}final ${f ?? '?'}</small></div>
+        ${podeVerPainel() ? `<button type="button" class="btn-atualizar-alerta" onclick="editarDocumento('${escHtml(p)}')"><i class="ph ph-pencil-simple"></i>Atualizar</button>` : ''}</div>
+        ${linha('licenciamento')}${linha('ipva')}</div>`;
+}
+
+async function editarDocumento(placa) {
+    if (!podeVerPainel()) return false;
+    let d = Object.assign({}, (window.documentos || {})[placa] || {}), anoAtual = new Date().getFullYear();
+    const campo = (id, rot, val) => `<label class="swal-campo-label">${rot}</label>
+        <input id="${id}" type="number" inputmode="numeric" min="2000" max="2100" class="swal2-input swal-campo" value="${val || ''}" placeholder="Ex: ${anoAtual}">
+        <button type="button" class="btn-sugestao-km" onclick="let e=document.getElementById('${id}'); e.value=(parseInt(e.value,10)||${anoAtual - 1})+1;">Paguei o próximo (+1 ano)</button>`;
+    let r = await Swal.fire({
+        title: `${escHtml(placa)} · Licenciamento e IPVA`, showCancelButton: true, confirmButtonText: 'Salvar', cancelButtonText: 'Cancelar', confirmButtonColor: '#1a4d2e', focusConfirm: false,
+        html: `<div style="text-align:left"><p style="font-size:13px; color:#6b7280; margin:0 0 6px;">Informe só o <b>ano</b> do último pagamento. O vencimento vem pelo final da placa (<b>${finalPlaca(placa) ?? '?'}</b>).</p>
+          ${campo('sw-lic', 'Ano do último licenciamento', d.lic_ano)}<div style="height:10px"></div>${campo('sw-ipva', 'Ano do último IPVA pago', d.ipva_ano)}</div>`,
+        preConfirm: () => {
+            let la = parseInt(document.getElementById('sw-lic').value, 10) || 0, ia = parseInt(document.getElementById('sw-ipva').value, 10) || 0;
+            if ((la && (la < 2000 || la > anoAtual + 1)) || (ia && (ia < 2000 || ia > anoAtual + 1))) { Swal.showValidationMessage('Ano inválido'); return false; }
+            return { lic_ano: la, ipva_ano: ia };
+        }
+    });
+    if (!r.isConfirmed || !r.value) return false;
+    let pl = Object.assign({ acao: 'salvar_documento', placa, modelo: (window.frota[placa] || {}).modelo || '' }, r.value);
+    if (!(await adicionarNaFila(pl))) return false;
+    window.documentos = window.documentos || {}; window.documentos[placa] = r.value;
+    salvarCacheLocal();
+    if (document.getElementById('tela-documentos').style.display === 'flex') renderizarDocumentos();
+    renderizarAlertas();
+    mostrarToast(`<i class='ph ph-check-circle'></i> Licenciamento/IPVA de ${escHtml(placa)} atualizado`, "#059669");
+    return true;
 }

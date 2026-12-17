@@ -59,7 +59,7 @@ PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 
 - Veículo com "EV" ou "ELÉTRICO" no modelo não tem bloco de óleo.
 
 ## Ao atualizar o Apps Script
-Cole de novo **os quatro** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs e Painel.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v6).
+Cole de novo **os quatro** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs e Painel.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v7).
 
 ## Painel do Gestor
 Aparece só para quem tem **ADMIN** ou **GERENTE** na coluna `perfil` da aba Usuarios (o servidor também confere). Quem já estava logado precisa sair e entrar de novo para o botão aparecer.
@@ -68,3 +68,6 @@ Aparece só para quem tem **ADMIN** ou **GERENTE** na coluna `perfil` da aba Usu
 Só ADMIN e GERENTE. Toda edição feita pela ficha fica registrada na aba **Log_Edicoes_Ficha** (data, usuário, placa, campo, de, para), criada sozinha.
 **Alertas da Frota** (menu, só ADMIN e GERENTE): cards Óleos, Kit Relação, Pneus e Rodízio com semáforo; tocando abre a lista com o botão Atualizar (mesma edição da ficha, também registrada no log).
 Semáforos: óleo e rodízio pelo KM que falta; kit relação e pneus pelo % da vida estimada (verde < 60%, amarelo 60–85%, vermelho a partir de 85%). Pneu marcado CARECA no último checklist fica vermelho.
+
+## Licenciamento e IPVA
+Aba **Documentos**: `licenciamento_ano` e `ipva_ano` = ano do **último pago**. O app calcula o próximo vencimento pelo final da placa (calendário de SP: licenciamento de julho, final 1-2, a dezembro, final 0; IPVA em janeiro, dia 12 a 23 conforme o final — confira as datas todo ano na Sefaz-SP e ajuste `IPVA_DIA_JAN` no `script.js` se mudarem). Placa nova da frota entra sozinha na aba. Todos veem; só ADMIN e GERENTE atualizam (o app grava `atualizado_em` e `usuario`).
