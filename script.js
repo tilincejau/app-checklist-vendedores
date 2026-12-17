@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v11";
+const APP_BUILD = "cm-v12";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -19,6 +19,7 @@ const VIDA_PNEU_MOTO_KM = { dianteiro: 18000, traseiro: 12000 }; // vida estimad
 const VIDA_PNEU_CARRO_KM = 40000;                      // vida estimada de cada pneu do carro
 const SALTO_KM_MAX = { MOTO: 3000, CARRO: 5000 };      // KM subiu mais que isso desde o último: pede confirmação
 const LIMITE_LITROS = { MOTO: 20, CARRO: 70 };         // abastecimento acima disso: pede confirmação (tanque)
+const PRECO_LITRO_MIN = 2.5, PRECO_LITRO_MAX = 10;     // preço por litro aceito (fora disso não deixa salvar)
 const COMBUSTIVEIS = [ { v: 'GASOLINA', t: 'Gasolina' }, { v: 'ÁLCOOL', t: 'Álcool' } ];
 const ELETRICO = /\bEV\b|EL[EÉ]TRIC/i;                 // modelo com EV/ELÉTRICO: não tem troca de óleo
 function ehEletrico(v) { return ELETRICO.test(String((v && v.modelo) || '')); }
@@ -808,6 +809,10 @@ function montarFormAbastecimento() {
         <label class="info-label">Litros Abastecidos: <span class="obrig">*</span></label>
         <input type="number" inputmode="decimal" step="0.01" id="ab-litros" class="input-campo" placeholder="${v.tipo === 'MOTO' ? 'Ex: 8,5' : 'Ex: 35'}" oninput="A.alterado=true; atualizarPreviaAbast()">
         <p class="aviso-campo" id="ab-litros-aviso"></p>
+        <label class="info-label">Preço por Litro (R$): <span class="obrig">*</span>${ult.preco ? ` <small style="font-weight:500;">(último: R$ ${fmtPreco(ult.preco)})</small>` : ''}</label>
+        <div class="campo-preco"><span>R$</span><input type="text" inputmode="numeric" id="ab-preco" class="input-campo" placeholder="0,00" autocomplete="off" oninput="mascaraPreco(this); A.alterado=true; atualizarPreviaAbast()"></div>
+        <p class="erro-campo" id="ab-preco-erro"></p>
+        <p class="dica-campo" id="ab-total"></p>
         <label class="info-label">Combustível: <span class="obrig">*</span>${ult.combustivel ? ` <small style="font-weight:500;">(último: ${escHtml(COMBUSTIVEIS.find(c => c.v === ult.combustivel) ? COMBUSTIVEIS.find(c => c.v === ult.combustivel).t : ult.combustivel)})</small>` : ''}</label>
         <div class="seg seg-2" id="ab-combustivel">${COMBUSTIVEIS.map(c => `<label data-v="${c.v}"><input type="radio" name="ab-comb" value="${c.v}" onchange="escolherCombustivel(this.value)">${c.v === 'ÁLCOOL' ? '<i class="ph ph-plant" style="margin-right:4px;"></i>' : '<i class="ph ph-drop" style="margin-right:4px;"></i>'}${c.t}</label>`).join('')}</div>
         <div class="ab-media" id="ab-media"></div>
@@ -815,6 +820,10 @@ function montarFormAbastecimento() {
     </div>`;
     atualizarPreviaAbast();
 }
+// Preço com vírgula automática: digita 629 -> 6,29 (no máximo 4 dígitos = 99,99)
+function fmtPreco(n) { return Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function mascaraPreco(el) { let d = el.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 4); el.value = d ? (parseInt(d, 10) / 100).toFixed(2).replace('.', ',') : ''; }
+function lerPreco() { let el = document.getElementById('ab-preco'); return el && el.value ? parseInt(el.value.replace(/\D/g, ''), 10) / 100 : 0; }
 function escolherCombustivel(val) {
     A.combustivel = val; A.alterado = true;
     document.querySelectorAll('#ab-combustivel label').forEach(l => l.className = l.dataset.v === val ? 'sel v-boas' : '');
@@ -825,6 +834,10 @@ function atualizarPreviaAbast() {
     [er, av, avL].forEach(e => e.style.display = 'none'); document.getElementById('ab-km').classList.remove('invalido');
     if (km && A.kmBase && km < A.kmBase) { er.innerHTML = `<i class="ph ph-x-circle"></i> Não pode ser menor que o último KM (${fmtKm(A.kmBase)}).`; er.style.display = 'block'; document.getElementById('ab-km').classList.add('invalido'); }
     else if (km && A.kmBase && km - A.kmBase > SALTO_KM_MAX[A.tipo]) { av.innerHTML = `<i class="ph ph-warning"></i> Subiu ${fmtKm(km - A.kmBase)} km desde o último registro. Confira.`; av.style.display = 'block'; }
+    let pr = lerPreco(), erP = document.getElementById('ab-preco-erro'), tot = document.getElementById('ab-total');
+    erP.style.display = 'none'; document.getElementById('ab-preco').classList.remove('invalido');
+    if (pr && (pr < PRECO_LITRO_MIN || pr > PRECO_LITRO_MAX)) { erP.innerHTML = `<i class="ph ph-x-circle"></i> Fora do normal. Aceito entre R$ ${fmtPreco(PRECO_LITRO_MIN)} e R$ ${fmtPreco(PRECO_LITRO_MAX)}.`; erP.style.display = 'block'; document.getElementById('ab-preco').classList.add('invalido'); }
+    tot.innerHTML = pr && lt && pr >= PRECO_LITRO_MIN && pr <= PRECO_LITRO_MAX ? `Total do abastecimento: <b>R$ ${fmtPreco(pr * lt)}</b>` : '';
     if (lt > LIMITE_LITROS[A.tipo]) { avL.innerHTML = `<i class="ph ph-warning"></i> Acima de ${LIMITE_LITROS[A.tipo]} L para ${A.tipo === 'MOTO' ? 'uma moto' : 'um carro'}. Confira.`; avL.style.display = 'block'; }
     if (km && lt && A.kmUltAbast && km > A.kmUltAbast) md.innerHTML = `<span>Média deste abastecimento</span><b>${fmtMedia((km - A.kmUltAbast) / lt)} km/L</b><small>${fmtKm(km - A.kmUltAbast)} km desde o último abastecimento</small>`;
     else md.innerHTML = A.kmUltAbast ? '' : `<small>A média km/L aparece a partir do 2º abastecimento registrado.</small>`;
@@ -833,11 +846,13 @@ function atualizarPreviaAbast() {
 async function salvarAbastecimento() {
     if (!A) return;
     let mot = A.v.motorista || (document.getElementById('ab-motorista') || {}).value || "";
-    let km = numKm(document.getElementById('ab-km').value), litros = numKm(document.getElementById('ab-litros').value);
+    let km = numKm(document.getElementById('ab-km').value), litros = numKm(document.getElementById('ab-litros').value), preco = lerPreco();
     if (!mot || mot === 'NOVO') return falhar("Selecione o <b>motorista</b>.", 'ab-motorista');
     if (!km) return falhar("Informe o <b>KM atual</b> do painel.", 'ab-km');
     if (A.kmBase && km < A.kmBase) return falhar(`O KM não pode ser menor que o último registrado (<b>${fmtKm(A.kmBase)}</b>).<br><br><small>Se o último está errado, fale com o gestor da frota.</small>`, 'ab-km');
     if (!litros || litros <= 0) return falhar("Informe os <b>litros abastecidos</b>.", 'ab-litros');
+    if (!preco) return falhar("Informe o <b>preço por litro</b>.", 'ab-preco');
+    if (preco < PRECO_LITRO_MIN || preco > PRECO_LITRO_MAX) return falhar(`Preço por litro fora do normal: <b>R$ ${fmtPreco(preco)}</b>.<br>Aceito entre R$ ${fmtPreco(PRECO_LITRO_MIN)} e R$ ${fmtPreco(PRECO_LITRO_MAX)}.`, 'ab-preco');
     if (!A.combustivel) return falhar("Escolha o <b>combustível</b>: gasolina ou álcool.", 'ab-combustivel');
     let avisos = [];
     if (A.kmBase && km - A.kmBase > SALTO_KM_MAX[A.tipo]) avisos.push(`O KM subiu <b>${fmtKm(km - A.kmBase)} km</b> desde o último registro.`);
@@ -845,17 +860,17 @@ async function salvarAbastecimento() {
     if (A.kmUltAbast && km === A.kmUltAbast) avisos.push(`Já existe um abastecimento com o KM <b>${fmtKm(km)}</b>. Não é repetido?`);
     let media = A.kmUltAbast && km > A.kmUltAbast ? (km - A.kmUltAbast) / litros : null;
     let r = await Swal.fire({ title: 'Confirme o abastecimento', icon: avisos.length ? 'warning' : 'question', confirmButtonText: 'Confirmar', cancelButtonText: 'Corrigir', showCancelButton: true, confirmButtonColor: '#1a4d2e', reverseButtons: true,
-        html: `<div class="modal-body" style="text-align:left;">${avisos.length ? `<div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:8px 10px; font-size:13px; margin-bottom:10px;">${avisos.join('<br>')}</div>` : ''}<p><b>Placa:</b> ${escHtml(A.placa)}</p><p><b>Data:</b> ${dataHoraBR(dataHoraLocalISO())}</p><p><b>KM:</b> ${fmtKm(km)}</p><p><b>Litros:</b> ${fmtLitros(litros)} L</p><p><b>Combustível:</b> ${COMBUSTIVEIS.find(c => c.v === A.combustivel).t}</p><p><b>Motorista:</b> ${escHtml(mot)}</p>${media ? `<p><b>Média:</b> ${fmtMedia(media)} km/L</p>` : ''}</div>` });
+        html: `<div class="modal-body" style="text-align:left;">${avisos.length ? `<div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:8px 10px; font-size:13px; margin-bottom:10px;">${avisos.join('<br>')}</div>` : ''}<p><b>Placa:</b> ${escHtml(A.placa)}</p><p><b>Data:</b> ${dataHoraBR(dataHoraLocalISO())}</p><p><b>KM:</b> ${fmtKm(km)}</p><p><b>Litros:</b> ${fmtLitros(litros)} L</p><p><b>Preço por litro:</b> R$ ${fmtPreco(preco)}</p><p><b>Total:</b> R$ ${fmtPreco(litros * preco)}</p><p><b>Combustível:</b> ${COMBUSTIVEIS.find(c => c.v === A.combustivel).t}</p><p><b>Motorista:</b> ${escHtml(mot)}</p>${media ? `<p><b>Média:</b> ${fmtMedia(media)} km/L</p>` : ''}</div>` });
     if (!r.isConfirmed) return;
 
     let btn = document.getElementById('btn-salvar-abast'); btn.disabled = true; btn.innerHTML = "<i class='ph ph-spinner ph-spin'></i> Salvando...";
     let data = dataHoraLocalISO();
-    let pl = { acao: "salvar_abastecimento", tipo: A.tipo, placa: A.placa, data, km, litros, combustivel: A.combustivel, motorista: mot };
+    let pl = { acao: "salvar_abastecimento", tipo: A.tipo, placa: A.placa, data, km, litros, combustivel: A.combustivel, motorista: mot, preco };
     if (!(await adicionarNaFila(pl))) { btn.disabled = false; btn.innerHTML = "<i class='ph ph-floppy-disk'></i> Salvar Abastecimento"; return; }
 
     let v = window.frota[A.placa];
     v.km_atual = Math.max(km, numKm(v.km_atual));
-    v.ult_abast = { km, data, combustivel: A.combustivel };
+    v.ult_abast = { km, data, combustivel: A.combustivel, litros, preco, media: media ? Math.round(media * 100) / 100 : null };
     if (!v.motorista) v.motorista = mot;
     salvarCacheLocal();
     A = null; clearInterval(timerRelogioAbast);

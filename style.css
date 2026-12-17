@@ -647,3 +647,8 @@ button[id^="btn-editar"]:hover { background: #d1fae5 !important; }
 .ed-duas { display: flex; gap: 8px; } .ed-duas > div { flex: 1; min-width: 0; }
 /* cm-v10: linha do licenciamento/IPVA numa linha só */
 .doc-linha .txt-status { font-weight: 700; }
+/* cm-v12: preço por litro */
+.campo-preco { position: relative; }
+.campo-preco span { position: absolute; left: 16px; top: 15px; font-weight: 700; color: var(--text-muted); font-size: 15px; pointer-events: none; }
+.campo-preco .input-campo { padding-left: 46px; font-weight: 700; }
+#ab-total { margin-top: -6px; color: #1e40af; }

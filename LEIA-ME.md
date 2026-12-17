@@ -43,7 +43,7 @@ ks.filter(k => k.startsWith('lince-app-') && k !== CACHE)
 | `motorista` | Só se a célula estiver vazia. |
 | `foto_lateral`, `foto_traseira`, `mes_foto` | 1x por mês. |
 | `pasta_checklist`, `pasta_fotos` | Se a moto/carro não tiver pasta, cria `Checklists_PLACA` / `Fotos_PLACA` ao lado das que já existem e grava o link. |
-| Registro_Abastecimento | 1 linha por abastecimento (criada sozinha): data, placa, combustível, KM, litros, KM rodados e média km/L. Abastecer também sobe o `km_atual`. |
+| Registro_Abastecimento | 1 linha por abastecimento (criada sozinha): data, placa, combustível, KM, litros, KM rodados, média km/L e `preço_por_litro` (coluna criada sozinha no fim). Abastecer também sobe o `km_atual`. |
 | Checklist_Respostas_Motos / _Carros | 1 linha por checklist (cabeçalho criado sozinho). Reenvio do mesmo checklist não duplica. |
 
 PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 1 página, com as fotos do mês quando enviadas.
@@ -55,11 +55,12 @@ PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 
 - `VIDA_PNEU_CARRO_KM` 40.000 — mesma regra, para cada um dos 4 pneus do carro (só depois que a troca do pneu for registrada).
 - `VIDA_RELACAO_KM` 20.000 — vida estimada do kit relação da moto (semáforo e barra da Ficha Técnica).
 - `LIMITE_LITROS` moto 20 / carro 70 — acima disso o abastecimento pede confirmação.
+- `PRECO_LITRO_MIN` / `PRECO_LITRO_MAX` 2,50 / 10,00 — preço por litro fora disso não deixa salvar (mude também no `Abastecimento.gs`, que tem a mesma trava).
 - `SALTO_KM_MAX` moto 3.000 / carro 5.000 — pede confirmação se o KM subir mais que isso.
 - Veículo com "EV" ou "ELÉTRICO" no modelo não tem bloco de óleo.
 
 ## Ao atualizar o Apps Script
-Cole de novo **os quatro** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs e Painel.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v7).
+Cole de novo **os quatro** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs e Painel.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v8).
 
 ## Painel do Gestor
 Aparece só para quem tem **ADMIN** ou **GERENTE** na coluna `perfil` da aba Usuarios (o servidor também confere). Quem já estava logado precisa sair e entrar de novo para o botão aparecer.
