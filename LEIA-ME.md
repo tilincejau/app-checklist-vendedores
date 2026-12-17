@@ -56,4 +56,4 @@ PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 
 - Veículo com "EV" ou "ELÉTRICO" no modelo não tem bloco de óleo.
 
 ## Ao atualizar o Apps Script
-Cole de novo **os dois** arquivos (Codigo.gs e PdfChecklist.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v2).
+Cole de novo **os dois** arquivos (Codigo.gs e PdfChecklist.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v3).

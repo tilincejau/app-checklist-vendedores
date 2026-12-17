@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v2";
+const APP_BUILD = "cm-v3";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -503,6 +503,9 @@ function modoPrazo(key) {
     if (F.primeiro) return 'confirmar';
     return 'normal';
 }
+// Sem KM na planilha, ou corrigindo o da planilha no 1º checklist: vale o KM REAL, mesmo que já tenha passado (vencido).
+// Já ao "trocou o óleo / fez o rodízio" (vencido ou normal), o próximo tem que ser maior que o KM atual.
+function kmLivre(key) { let m = modoPrazo(key); return m === 'obrigatorio' || (m === 'confirmar' && F[key].escolha === 'novo'); }
 function renderPrazo(key) {
     let alvo = document.getElementById('bloco-' + key); if (!alvo) return;
     if (key === 'oleo' && ehEletrico(F.v)) { alvo.innerHTML = `<div class="prazo-status"><div><small>Veículo elétrico</small><b style="font-size:15px;">Não tem troca de óleo</b></div><span class="pill verde">Não se aplica</span></div>`; return; }
@@ -517,7 +520,7 @@ function renderPrazo(key) {
 
     let s = situacaoPrazo(P.base, k, alerta);
     let status = `<div class="prazo-status ${s.cor}"><div><small>${T.prox} (planilha)</small><b>${P.base ? fmtKm(P.base) + ' km' : '—'}</b></div><span class="pill ${s.cor}">${escHtml(s.txt)}</span></div>`;
-    let campo = (rot) => `<div class="campo-km-novo"><label class="info-label">${rot} <span class="obrig">*</span></label><input type="number" inputmode="numeric" id="km-${key}-novo" class="input-campo" value="${escHtml(P.km)}" placeholder="Maior que ${fmtKm(k)}" oninput="F.${key}.km=this.value; validarCampoPrazo('${key}')"><p class="erro-campo" id="km-${key}-erro"></p><div class="chips-sug"><button type="button" onclick="sugerirPrazo('${key}', ${sug})">KM atual + ${fmtKm(sug)} = ${fmtKm(k + sug)}</button></div></div>`;
+    let campo = (rot) => `<div class="campo-km-novo"><label class="info-label">${rot} <span class="obrig">*</span></label><input type="number" inputmode="numeric" id="km-${key}-novo" class="input-campo" value="${escHtml(P.km)}" placeholder="${kmLivre(key) ? 'KM real (pode já estar vencido)' : 'Maior que ' + fmtKm(k)}" oninput="F.${key}.km=this.value; validarCampoPrazo('${key}')"><p class="erro-campo" id="km-${key}-erro"></p><p class="aviso-campo" id="km-${key}-aviso"></p>${k ? `<div class="chips-sug"><button type="button" onclick="sugerirPrazo('${key}', ${sug})">KM atual + ${fmtKm(sug)} = ${fmtKm(k + sug)}</button></div>` : `<p class="dica-campo" style="margin-top:-6px;">Digite o KM atual lá em cima para ver a sugestão.</p>`}</div>`;
     let opc = (val, txt, perigo) => `<label class="opcao${P.escolha === val ? ' marcada' + (perigo ? ' perigo' : '') : ''}"><input type="radio" name="op-${key}" value="${val}"${P.escolha === val ? ' checked' : ''} onchange="F.${key}.escolha=this.value; renderPrazo('${key}')"> <span>${txt}</span></label>`;
 
     let corpo = "";
@@ -532,9 +535,14 @@ function renderPrazo(key) {
 function sugerirPrazo(key, soma) { let k = kmReferencia(); F[key].km = String(k + soma); let el = document.getElementById(`km-${key}-novo`); el.value = F[key].km; validarCampoPrazo(key); F.alterado = true; }
 function validarCampoPrazo(key) {
     let el = document.getElementById(`km-${key}-novo`), er = document.getElementById(`km-${key}-erro`); if (!el) return true;
-    let n = numKm(el.value), k = kmReferencia();
-    el.classList.remove('invalido'); er.style.display = 'none';
+    let n = numKm(el.value), k = kmReferencia(), av = document.getElementById(`km-${key}-aviso`);
+    el.classList.remove('invalido'); er.style.display = 'none'; if (av) av.style.display = 'none';
     if (!el.value) return false;
+    if (kmLivre(key)) { // valor real: pode estar vencido, só avisa
+        if (n <= 0) { er.innerHTML = `<i class="ph ph-x-circle"></i> Informe um KM válido.`; er.style.display = 'block'; el.classList.add('invalido'); return false; }
+        if (k && n <= k && av) { av.innerHTML = `<i class="ph ph-warning"></i> Esse KM já passou: vai ficar como <b>VENCIDO</b>${n < k ? ` há ${fmtKm(k - n)} km` : ''}.`; av.style.display = 'block'; }
+        return true;
+    }
     if (n <= k) { er.innerHTML = `<i class="ph ph-x-circle"></i> Tem que ser maior que o KM atual (${fmtKm(k)}).`; er.style.display = 'block'; el.classList.add('invalido'); return false; }
     return true;
 }
@@ -631,7 +639,7 @@ function validarPrazoEnvio(key) {
     if (P.escolha === 'novo') {
         if (!P.km && modo === 'normal') { P.aberto = false; P.escolha = ''; renderPrazo(key); return true; } // abriu e não digitou: mantém o da planilha
         if (!P.km) return falhar(`Informe o KM ${key === 'oleo' ? 'da próxima <b>troca de óleo</b>' : 'do próximo <b>rodízio</b>'}.`, `km-${key}-novo`);
-        if (numKm(P.km) <= k) return falhar(`O KM ${key === 'oleo' ? 'da próxima <b>troca de óleo</b>' : 'do próximo <b>rodízio</b>'} tem que ser maior que o KM atual (${fmtKm(k)}).`, `km-${key}-novo`);
+        if (!kmLivre(key) && numKm(P.km) <= k) return falhar(`O KM ${key === 'oleo' ? 'da próxima <b>troca de óleo</b>' : 'do próximo <b>rodízio</b>'} tem que ser maior que o KM atual (${fmtKm(k)}).`, `km-${key}-novo`);
     }
     return true;
 }
@@ -666,7 +674,7 @@ async function enviarChecklist() {
     }
 
     let btn = document.getElementById('btn-enviar-chk'); btn.innerHTML = "<i class='ph ph-spinner ph-spin'></i> Salvando..."; btn.disabled = true;
-    let prazo = key => (key === 'oleo' && ehEletrico(F.v)) ? { acao: "nao_se_aplica", km: 0 } : ({ acao: F[key].escolha || "mantido", km: F[key].escolha === 'novo' ? numKm(F[key].km) : F[key].base });
+    let prazo = key => (key === 'oleo' && ehEletrico(F.v)) ? { acao: "nao_se_aplica", km: 0 } : ({ acao: F[key].escolha === 'novo' && kmLivre(key) ? "informado" : (F[key].escolha || "mantido"), km: F[key].escolha === 'novo' ? numKm(F[key].km) : F[key].base });
     let pl = { acao: "salvar_checklist", tipo: F.tipo, placa: F.placa, modelo: F.v.modelo, motorista: mot, km_atual: km, itens: itensMarcados(),
                oleo: prazo('oleo'), pneus, obs: document.getElementById('chk-obs').value.trim(), foto_lateral_b64: b64Lateral, foto_traseira_b64: b64Traseira };
     if (F.tipo === 'CARRO') pl.rodizio = prazo('rodizio');
@@ -676,8 +684,8 @@ async function enviarChecklist() {
     // Atualiza o que o celular sabe do veículo (sem esperar o servidor)
     let v = window.frota[F.placa];
     v.km_atual = Math.max(km, numKm(v.km_atual));
-    if (pl.oleo.acao === 'novo') v.km_oleo = pl.oleo.km;
-    if (pl.rodizio && pl.rodizio.acao === 'novo') v.km_rodizio = pl.rodizio.km;
+    if (['novo', 'informado'].includes(pl.oleo.acao)) v.km_oleo = pl.oleo.km;
+    if (pl.rodizio && ['novo', 'informado'].includes(pl.rodizio.acao)) v.km_rodizio = pl.rodizio.km;
     posicoesPneu().forEach(p => { let t = pneus[p.id].troca; if (t) gravarTrocaPneuLocal(v, p.id, { km: t.km, data: t.data }); });
     if (b64Lateral && b64Traseira) v.mes_foto = chaveMesDe(new Date());
     if (!v.motorista) v.motorista = mot;
