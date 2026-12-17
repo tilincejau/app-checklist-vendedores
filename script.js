@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v12";
+const APP_BUILD = "cm-v14";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -147,7 +147,8 @@ async function removerDaFila(localId) {
     else await txFila('readwrite', st => st.delete(localId));
     await carregarFila();
 }
-function qtdPendencias() { return window.filaCache.length; }
+// fotos/PDF do checklist contam junto com as respostas (1 checklist = 1 pendência)
+function qtdPendencias() { let f = window.filaCache, ids = new Set(f.map(i => i.id_transacao)); return f.filter(i => !(i.acao === 'anexar_checklist' && ids.has(i.id_ref))).length; }
 
 /* =========================================================
    SESSÃO E COMUNICAÇÃO
@@ -341,31 +342,52 @@ function abrirListaPlacas(modulo) { window.moduloAtual = modulo || 'Checklist'; 
 let enviandoAgora = false;
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 window.addEventListener('beforeunload', e => { if (enviandoAgora || qtdPendencias() > 0) { e.preventDefault(); e.returnValue = ''; } });
-async function aguardarEnvio(localId, limiteMs = 90000) {
+// Etapas mostradas na barra (só texto; o tempo real depende do sinal e do Google)
+const ETAPAS_ENVIO = {
+    checklist: { tau: 5, etapas: [[0, 'Enviando as respostas...'], [55, 'Gravando na planilha...']] },
+    abastecimento: { tau: 4, etapas: [[0, 'Enviando o abastecimento...'], [60, 'Gravando na planilha...']] },
+    ficha: { tau: 4, etapas: [[0, 'Enviando a alteração...'], [60, 'Gravando na planilha...']] }
+};
+const LIMITE_ESPERA_MS = 60000; // passou de 1 minuto: libera a pessoa e continua em segundo plano
+async function aguardarEnvio(localId, tipo = 'abastecimento', limiteMs = LIMITE_ESPERA_MS) {
     if (!navigator.onLine || !tokenAtual()) return 'offline';
     let lock = null; try { if (navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch (e) {}
     enviandoAgora = true;
-    Swal.fire({ title: 'Enviando...', html: '<b style="color:#b45309;">Não feche nem minimize o app</b><br>até aparecer a confirmação.', allowOutsideClick: false, allowEscapeKey: false, showConfirmButton: false, didOpen: () => Swal.showLoading() });
-    let ini = Date.now(), passadas = 0, resultado = 'pendente';
+    let cfg = ETAPAS_ENVIO[tipo] || ETAPAS_ENVIO.abastecimento, ini = Date.now(), pct = 0;
+    Swal.fire({ title: 'Enviando...', allowOutsideClick: false, allowEscapeKey: false, showConfirmButton: false,
+        html: `<div class="envio-barra"><span id="envio-fill"></span></div><div class="envio-info"><span id="envio-etapa">${cfg.etapas[0][1]}</span><b id="envio-pct">0%</b></div>
+               <p class="envio-aviso">Não feche nem minimize o app.<br><small id="envio-tempo">Se passar de 1 minuto, continua em segundo plano.</small></p>` });
+    // a barra anda pelo tempo (sobe rápido no começo e vai desacelerando até 95%); 100% só quando a planilha confirma
+    let pintar = p => { let f = document.getElementById('envio-fill'), t = document.getElementById('envio-pct'), e = document.getElementById('envio-etapa'); if (!f) return;
+        f.style.width = p + '%'; t.textContent = Math.round(p) + '%';
+        let et = cfg.etapas.filter(x => p >= x[0]).pop(); if (et) e.textContent = et[1];
+        let seg = Math.round((Date.now() - ini) / 1000), tm = document.getElementById('envio-tempo');
+        if (tm && seg >= 20) tm.textContent = `Sinal lento (${seg}s)… se passar de 1 minuto, continua em segundo plano.`; };
+    let relogio = setInterval(() => { let t = (Date.now() - ini) / 1000; pct = Math.max(pct, 95 * (1 - Math.exp(-t / cfg.tau))); pintar(pct); }, 200);
+    let passadas = 0, resultado = 'segundo_plano';
     try {
         while (Date.now() - ini < limiteMs) {
             await carregarFila();
             if (!window.filaCache.some(i => i._localId === localId)) { resultado = 'enviado'; break; }
             if (!navigator.onLine || !tokenAtual()) { resultado = 'offline'; break; }
             if (isSyncing) { await esperar(400); continue; }
-            if (passadas >= 3) break; // o servidor recusou 3 vezes: fica na fila
+            if (passadas >= 3) { resultado = 'pendente'; break; } // o servidor recusou 3 vezes: fica na fila
             passadas++; await sincronizarSegundoPlano(false);
         }
-    } finally { enviandoAgora = false; try { if (lock) lock.release(); } catch (e) {} }
+    } finally {
+        clearInterval(relogio);
+        if (resultado === 'enviado') { pintar(100); let e = document.getElementById('envio-etapa'); if (e) e.textContent = 'Pronto!'; await esperar(400); }
+        enviandoAgora = false; try { if (lock) lock.release(); } catch (e) {}
+    }
     return resultado;
 }
-// Mostra o resultado do envio e volta para a tela de placas
-async function concluirEnvio(localId, titulo, extraHtml) {
-    let r = await aguardarEnvio(localId);
-    let msg = r === 'enviado' ? 'Enviado para a planilha.'
-        : (r === 'offline' ? '<b>Sem internet:</b> ficou guardado no celular e vai sozinho quando o sinal voltar.'
-        : '<b>Ainda não foi confirmado.</b> Ficou guardado no celular e o app continua tentando (veja o aviso no topo).');
-    await Swal.fire({ icon: r === 'enviado' ? 'success' : 'warning', title: r === 'enviado' ? titulo : titulo.replace('salvo', 'guardado'), html: msg + (extraHtml || ''), confirmButtonColor: '#1a4d2e', allowOutsideClick: false });
+async function concluirEnvio(localId, titulo, extraHtml, tipo) {
+    let r = await aguardarEnvio(localId, tipo);
+    let msg = r === 'enviado' ? (tipo === 'checklist' ? 'Gravado na planilha.<br><small style="color:#6b7280">Fotos e PDF seguem em segundo plano.</small>' : 'Enviado para a planilha.')
+        : r === 'offline' ? '<b>Sem internet:</b> ficou guardado no celular e vai sozinho quando o sinal voltar.'
+        : r === 'segundo_plano' ? '<b>O sinal está lento:</b> o envio continua em segundo plano.<br>Pode seguir usando o app. O aviso no topo mostra quando terminar; se fechar o app, ele termina quando abrir de novo.'
+        : '<b>Ainda não foi confirmado.</b> Ficou guardado no celular e o app continua tentando (veja o aviso no topo).';
+    await Swal.fire({ icon: r === 'enviado' ? 'success' : (r === 'segundo_plano' ? 'info' : 'warning'), title: r === 'enviado' ? titulo : titulo.replace('salvo', 'guardado'), html: msg + (extraHtml || ''), confirmButtonColor: '#1a4d2e', allowOutsideClick: false });
     voltarParaPlacas();
 }
 
@@ -739,7 +761,11 @@ async function enviarChecklist() {
                oleo: prazo('oleo'), pneus, obs: document.getElementById('chk-obs').value.trim(), foto_lateral_b64: b64Lateral, foto_traseira_b64: b64Traseira };
     if (F.tipo === 'CARRO') pl.rodizio = prazo('rodizio');
 
-    if (!(await adicionarNaFila(pl))) { btn.innerHTML = "<i class='ph ph-paper-plane-tilt'></i> Enviar Checklist"; btn.disabled = false; return; }
+    // 1º envio (o app espera): só as respostas -> grava na planilha. 2º envio (segundo plano): fotos + PDF na mesma linha
+    let plDados = Object.assign({}, pl, { pdf_depois: true, tem_fotos: !!(b64Lateral || b64Traseira) }); delete plDados.foto_lateral_b64; delete plDados.foto_traseira_b64;
+    if (!(await adicionarNaFila(plDados))) { btn.innerHTML = "<i class='ph ph-paper-plane-tilt'></i> Enviar Checklist"; btn.disabled = false; return; }
+    if (!(await adicionarNaFila(Object.assign({}, pl, { acao: 'anexar_checklist', id_ref: plDados.id_transacao })))) { /* as respostas já estão salvas; o aviso de falta de espaço já apareceu */ }
+    pl._localId = plDados._localId;
 
     // Atualiza o que o celular sabe do veículo (sem esperar o servidor)
     let v = window.frota[F.placa];
@@ -763,7 +789,7 @@ async function enviarChecklist() {
     F = null;
     btn.innerHTML = "<i class='ph ph-paper-plane-tilt'></i> Enviar Checklist"; btn.disabled = false;
     window.moduloAtual = 'Checklist';
-    await concluirEnvio(pl._localId, 'Checklist salvo!', alertas.length ? `<br><br><div style="text-align:left; background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px; font-size:13px;"><b style="color:#9a3412;">Avise o gestor:</b><br>${alertas.map(escHtml).join('<br>')}</div>` : '');
+    await concluirEnvio(pl._localId, 'Checklist salvo!', alertas.length ? `<br><br><div style="text-align:left; background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px; font-size:13px;"><b style="color:#9a3412;">Avise o gestor:</b><br>${alertas.map(escHtml).join('<br>')}</div>` : '', 'checklist');
 }
 
 /* =========================================================
@@ -875,7 +901,7 @@ async function salvarAbastecimento() {
     salvarCacheLocal();
     A = null; clearInterval(timerRelogioAbast);
     window.moduloAtual = 'Abastecimento';
-    await concluirEnvio(pl._localId, 'Abastecimento salvo!', media ? `<br><br>Média deste abastecimento: <b>${fmtMedia(media)} km/L</b>` : '');
+    await concluirEnvio(pl._localId, 'Abastecimento salvo!', media ? `<br><br>Média deste abastecimento: <b>${fmtMedia(media)} km/L</b>` : '', 'abastecimento');
 }
 
 async function sairDoAbastecimento(destino) {
@@ -1183,9 +1209,9 @@ async function editarFicha(secao) {
     if ('km_rodizio' in campos) v.km_rodizio = campos.km_rodizio;
     for (let pos in (campos.pneus || {})) gravarTrocaPneuLocal(v, pos, { km: campos.pneus[pos].km, data: campos.pneus[pos].data });
     salvarCacheLocal(); renderizarFicha();
-    let res = await aguardarEnvio(pl._localId);
+    let res = await aguardarEnvio(pl._localId, 'ficha');
     if (res === 'enviado') { Swal.close(); mostrarToast("<i class='ph ph-check-circle'></i> Ficha atualizada na planilha", "#059669"); }
-    else Swal.fire({ icon: 'warning', title: 'Alteração guardada', html: res === 'offline' ? 'Sem internet: vai para a planilha quando o sinal voltar.' : 'Ainda não confirmada. O app continua tentando (veja o aviso no topo).', confirmButtonColor: '#1a4d2e' });
+    else Swal.fire({ icon: res === 'segundo_plano' ? 'info' : 'warning', title: 'Alteração guardada', html: res === 'offline' ? 'Sem internet: vai para a planilha quando o sinal voltar.' : (res === 'segundo_plano' ? 'Sinal lento: o envio continua em segundo plano (veja o aviso no topo).' : 'Ainda não confirmada. O app continua tentando (veja o aviso no topo).'), confirmButtonColor: '#1a4d2e' });
 }
 
 /* =========================================================

@@ -652,3 +652,10 @@ button[id^="btn-editar"]:hover { background: #d1fae5 !important; }
 .campo-preco span { position: absolute; left: 16px; top: 15px; font-weight: 700; color: var(--text-muted); font-size: 15px; pointer-events: none; }
 .campo-preco .input-campo { padding-left: 46px; font-weight: 700; }
 #ab-total { margin-top: -6px; color: #1e40af; }
+/* cm-v13: barra de envio */
+.envio-barra { height: 14px; background: #e5e7eb; border-radius: 10px; overflow: hidden; margin: 6px 0 10px; }
+.envio-barra span { display: block; height: 100%; width: 0; border-radius: 10px; background: linear-gradient(90deg, var(--primary-light), var(--sem-verde)); transition: width .25s linear; }
+.envio-info { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: #374151; font-weight: 600; }
+.envio-info b { color: var(--primary-color); }
+.envio-aviso { margin: 14px 0 0; font-size: 13px; color: #b45309; font-weight: 700; }
+.envio-aviso small { color: #6b7280; font-weight: 500; }
