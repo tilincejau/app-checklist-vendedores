@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v4";
+const APP_BUILD = "cm-v6";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -223,7 +223,6 @@ async function sincronizarSegundoPlano(manual = false) {
         }
     }
     await carregarFila(); atualizarBotaoSyncManual();
-    if (A && document.getElementById('tela-abastecimento').style.display === 'flex') renderizarHistoricoAbast(); // tira o "aguardando envio"
     if (processouAlgo) {
         if (qtdPendencias() === 0) mostrarToast("<i class='ph ph-check-circle'></i> Tudo enviado!", "#059669");
         else mostrarToast(`<i class='ph ph-warning'></i> Restam ${qtdPendencias()} aguardando rede`, "#dc2626");
@@ -305,7 +304,7 @@ async function fazerLogin() {
     }
     btn.innerHTML = "<i class='ph ph-sign-in'></i> Entrar"; btn.disabled = false; atualizarStatusConexao();
 }
-function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist', 'tela-abastecimento'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
+function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist', 'tela-abastecimento', 'tela-gestor'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
 async function sairDaConta() {
     let pend = qtdPendencias();
     if (pend > 0) {
@@ -317,12 +316,51 @@ async function sairDaConta() {
     document.getElementById('campo-senha').value = ''; document.getElementById('tela-login').style.display = 'flex'; atualizarStatusConexao();
 }
 function voltarParaMenu() { aplicarDadosAguardando(); esconderTodasTelas(); document.getElementById('tela-menu').style.display = 'flex'; renderizarMeusVeiculos(); atualizarBotaoSyncManual(); }
-function voltarParaPlacas() { aplicarDadosAguardando(); esconderTodasTelas(); document.getElementById('tela-placas').style.display = 'flex'; renderizarPlacas(); }
-function abrirListaPlacas(modulo) {
-    window.moduloAtual = modulo || 'Checklist';
-    document.getElementById('busca-placa').value = '';
+function voltarParaPlacas() {
+    aplicarDadosAguardando(); esconderTodasTelas();
     document.getElementById('subtitulo-placas').innerHTML = window.moduloAtual === 'Abastecimento' ? '<i class="ph ph-gas-pump"></i> Abastecimento' : '<i class="ph ph-check-square"></i> Checklist';
     document.getElementById('legenda-placas').style.display = window.moduloAtual === 'Abastecimento' ? 'none' : 'flex';
+    document.getElementById('tela-placas').style.display = 'flex'; renderizarPlacas();
+}
+function abrirListaPlacas(modulo) { window.moduloAtual = modulo || 'Checklist'; document.getElementById('busca-placa').value = ''; voltarParaPlacas(); }
+
+/* =========================================================
+   ENVIO NA HORA (checklist e abastecimento)
+   O navegador não deixa um app impedir o celular de minimizar. Então:
+   - mostra uma tela "Enviando" que não fecha sozinha, pedindo para não minimizar
+   - mantém a tela acesa enquanto envia (quando o celular permite)
+   - avisa se tentarem fechar a aba com algo pendente
+   - se minimizarem mesmo assim, o lançamento continua guardado no celular e é
+     enviado ao abrir o app de novo (o servidor ignora repetidos pelo ID)
+   ========================================================= */
+let enviandoAgora = false;
+const esperar = ms => new Promise(r => setTimeout(r, ms));
+window.addEventListener('beforeunload', e => { if (enviandoAgora || qtdPendencias() > 0) { e.preventDefault(); e.returnValue = ''; } });
+async function aguardarEnvio(localId, limiteMs = 90000) {
+    if (!navigator.onLine || !tokenAtual()) return 'offline';
+    let lock = null; try { if (navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch (e) {}
+    enviandoAgora = true;
+    Swal.fire({ title: 'Enviando...', html: '<b style="color:#b45309;">Não feche nem minimize o app</b><br>até aparecer a confirmação.', allowOutsideClick: false, allowEscapeKey: false, showConfirmButton: false, didOpen: () => Swal.showLoading() });
+    let ini = Date.now(), passadas = 0, resultado = 'pendente';
+    try {
+        while (Date.now() - ini < limiteMs) {
+            await carregarFila();
+            if (!window.filaCache.some(i => i._localId === localId)) { resultado = 'enviado'; break; }
+            if (!navigator.onLine || !tokenAtual()) { resultado = 'offline'; break; }
+            if (isSyncing) { await esperar(400); continue; }
+            if (passadas >= 3) break; // o servidor recusou 3 vezes: fica na fila
+            passadas++; await sincronizarSegundoPlano(false);
+        }
+    } finally { enviandoAgora = false; try { if (lock) lock.release(); } catch (e) {} }
+    return resultado;
+}
+// Mostra o resultado do envio e volta para a tela de placas
+async function concluirEnvio(localId, titulo, extraHtml) {
+    let r = await aguardarEnvio(localId);
+    let msg = r === 'enviado' ? 'Enviado para a planilha.'
+        : (r === 'offline' ? '<b>Sem internet:</b> ficou guardado no celular e vai sozinho quando o sinal voltar.'
+        : '<b>Ainda não foi confirmado.</b> Ficou guardado no celular e o app continua tentando (veja o aviso no topo).');
+    await Swal.fire({ icon: r === 'enviado' ? 'success' : 'warning', title: r === 'enviado' ? titulo : titulo.replace('salvo', 'guardado'), html: msg + (extraHtml || ''), confirmButtonColor: '#1a4d2e', allowOutsideClick: false });
     voltarParaPlacas();
 }
 
@@ -334,6 +372,7 @@ function meusVeiculos() {
     return Object.values(window.frota).filter(v => String(v.motorista || "").split('-')[0].trim().toUpperCase() === u).map(v => v.placa).sort();
 }
 function renderizarMeusVeiculos() {
+    atualizarTileGestor();
     let alvo = document.getElementById('menu-meus-veiculos'); if (!alvo) return;
     alvo.innerHTML = meusVeiculos().map(p => {
         let v = window.frota[p], feito = feitoNaSemana(p), oleo = ehEletrico(v) ? { cor: 'verde', txt: 'elétrico, sem troca' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[v.tipo]);
@@ -716,8 +755,8 @@ async function enviarChecklist() {
 
     F = null;
     btn.innerHTML = "<i class='ph ph-paper-plane-tilt'></i> Enviar Checklist"; btn.disabled = false;
-    await Swal.fire({ icon: "success", title: "Checklist salvo!", html: (navigator.onLine ? "Enviando para a planilha agora." : "Você está sem internet: ele fica guardado no celular e vai sozinho quando o sinal voltar.") + (alertas.length ? `<br><br><div style="text-align:left; background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px; font-size:13px;"><b style="color:#9a3412;">Avise o gestor:</b><br>${alertas.map(escHtml).join('<br>')}</div>` : ""), confirmButtonColor: "#1a4d2e" });
-    meusVeiculos().includes(pl.placa) ? voltarParaMenu() : voltarParaPlacas();
+    window.moduloAtual = 'Checklist';
+    await concluirEnvio(pl._localId, 'Checklist salvo!', alertas.length ? `<br><br><div style="text-align:left; background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px; font-size:13px;"><b style="color:#9a3412;">Avise o gestor:</b><br>${alertas.map(escHtml).join('<br>')}</div>` : '');
 }
 
 /* =========================================================
@@ -741,7 +780,6 @@ function abrirAbastecimento(placa) {
     document.getElementById('ab-texto-placa').innerText = placa;
     document.getElementById('ab-texto-modelo').innerText = v.modelo ? "· " + v.modelo : "";
     montarFormAbastecimento();
-    renderizarHistoricoAbast();
     esconderTodasTelas(); document.getElementById('tela-abastecimento').style.display = 'flex';
     clearInterval(timerRelogioAbast);
     timerRelogioAbast = setInterval(() => { let el = document.getElementById('ab-data-txt'); if (el) el.innerText = dataHoraBR(dataHoraLocalISO()); else clearInterval(timerRelogioAbast); }, 20000);
@@ -813,11 +851,10 @@ async function salvarAbastecimento() {
     v.km_atual = Math.max(km, numKm(v.km_atual));
     v.ult_abast = { km, data, combustivel: A.combustivel };
     if (!v.motorista) v.motorista = mot;
-    window.histAbast.unshift({ data, placa: A.placa, combustivel: A.combustivel, km, litros, media: media ? Math.round(media * 100) / 100 : null, motorista: mot, usuario: window.usuarioLogado, id_transacao: pl.id_transacao });
-    window.histAbast = window.histAbast.slice(0, 200);
     salvarCacheLocal();
-    Swal.fire({ icon: "success", title: "Abastecimento salvo!", html: (media ? `Média: <b>${fmtMedia(media)} km/L</b><br><br>` : '') + (navigator.onLine ? "Enviando para a planilha agora." : "Sem internet: fica guardado no celular e vai sozinho quando o sinal voltar."), confirmButtonColor: "#1a4d2e" });
-    abrirAbastecimento(A.placa); // limpa o formulário com o novo "último KM"
+    A = null; clearInterval(timerRelogioAbast);
+    window.moduloAtual = 'Abastecimento';
+    await concluirEnvio(pl._localId, 'Abastecimento salvo!', media ? `<br><br>Média deste abastecimento: <b>${fmtMedia(media)} km/L</b>` : '');
 }
 
 async function sairDoAbastecimento(destino) {
@@ -828,43 +865,153 @@ async function sairDoAbastecimento(destino) {
     A = null; clearInterval(timerRelogioAbast); destino();
 }
 
-function itemHistAbast(i, mostrarPlaca) {
-    let pend = window.filaCache.some(f => f.id_transacao === i.id_transacao && f.acao === 'salvar_abastecimento');
-    let podeEditar = i.id_transacao && String(i.usuario).toLowerCase() === String(window.usuarioLogado).toLowerCase();
-    let comb = COMBUSTIVEIS.find(c => c.v === i.combustivel);
-    return `<div class="hist-abast"><div class="hist-abast-top"><span><i class="ph ph-calendar-blank"></i> ${dataHoraBR(i.data)}${mostrarPlaca ? ` · <b>${escHtml(i.placa)}</b>` : ''}</span><b class="hist-litros">${fmtLitros(i.litros)} L</b></div>` +
-        `<div class="hist-abast-det"><span class="tag-comb ${i.combustivel === 'ÁLCOOL' ? 'alc' : ''}">${comb ? comb.t : escHtml(i.combustivel || '—')}</span> KM ${fmtKm(i.km)}${i.media ? ` · <b>${fmtMedia(i.media)} km/L</b>` : ''}${pend ? ' · <span style="color:#d97706;">aguardando envio</span>' : ''}` +
-        `${podeEditar ? `<button type="button" class="btn-edit-hist" onclick="editarAbastecimento('${escHtml(i.id_transacao)}')"><i class="ph ph-pencil-simple"></i> Editar</button>` : ''}</div></div>`;
-}
-function renderizarHistoricoAbast() {
-    let vazio = "<p style='color:#666; font-size:12px; margin:0;'>Nenhum registro encontrado.</p>";
-    let doVeic = A ? window.histAbast.filter(h => h.placa === A.placa).slice(0, 10) : [];
-    document.getElementById('ab-hist-veiculo').innerHTML = doVeic.length ? doVeic.map(i => itemHistAbast(i, false)).join('') : vazio;
-    document.getElementById('ab-hist-veic-qtd').innerText = doVeic.length ? `(últimos ${doVeic.length})` : '';
-    let frota = window.histAbast.slice(0, 24);
-    document.getElementById('ab-hist-frota').innerHTML = frota.length ? frota.map(i => itemHistAbast(i, true)).join('') : vazio;
+/* =========================================================
+   PAINEL DO GESTOR (perfis ADMIN e GERENTE)
+   ========================================================= */
+const PERFIS_PAINEL = ['ADMIN', 'GERENTE'];
+const CHAVE_PAINEL = 'lince_cm_painel';
+const NOMES_MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+let mesGestor = '', filtroGestor = 'todos', buscaGestor = '';
+
+function podeVerPainel() { let s = lerSessao(); return !!s && PERFIS_PAINEL.includes(String(s.perfil || '').trim().toUpperCase()); }
+function atualizarTileGestor() { let t = document.getElementById('tile-gestor'); if (t) t.style.display = podeVerPainel() ? 'flex' : 'none'; }
+function nomeMes(k) { let [a, m] = k.split('-'); return `${NOMES_MES[+m - 1]}/${a}`; }
+function mesAnteriorDe(k) { let [a, m] = k.split('-').map(Number); m--; if (!m) { m = 12; a--; } return `${a}-${String(m).padStart(2, '0')}`; }
+const fmtKmL = v => v ? v.toFixed(2).replace('.', ',') : '—';
+function variacao(atual, anterior, maiorEhRuim) {
+    if (!anterior || !atual) return '<span class="var neutro">—</span>';
+    let pct = Math.round((atual - anterior) / anterior * 100);
+    if (pct === 0) return '<span class="var neutro">= mês ant.</span>';
+    let ruim = maiorEhRuim ? pct > 0 : pct < 0;
+    return `<span class="var ${ruim ? 'sobe-ruim' : 'bom'}">${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}%</span>`;
 }
 
-// Corrigir KM e litros de um lançamento seu (igual ao app de caminhões)
-async function editarAbastecimento(id) {
-    let i = window.histAbast.find(h => h.id_transacao === id); if (!i) return;
-    let daPlaca = window.histAbast.filter(h => h.placa === i.placa).reverse(); // mais antigo primeiro (o histórico vem do mais novo)
-    let anteriores = daPlaca.slice(0, daPlaca.indexOf(i));
-    let kmMin = anteriores.length ? Math.max(...anteriores.map(h => numKm(h.km))) : 0;
-    let r = await Swal.fire({ title: `Editar (${escHtml(i.placa)})`, confirmButtonText: 'Salvar edição', cancelButtonText: 'Cancelar', showCancelButton: true, confirmButtonColor: '#1e40af', focusConfirm: false,
-        html: `<p style="font-size:12px; color:#6b7280; margin:0 0 6px;">${dataHoraBR(i.data)}</p><label class="swal-campo-label">KM</label><input id="sw-km" type="number" inputmode="numeric" class="swal2-input swal-campo" value="${numKm(i.km)}"><label class="swal-campo-label">Litros</label><input id="sw-lt" type="number" inputmode="decimal" step="0.01" class="swal2-input swal-campo" value="${numKm(i.litros)}">`,
-        preConfirm: () => {
-            let km = numKm(document.getElementById('sw-km').value), lt = numKm(document.getElementById('sw-lt').value);
-            if (!km || !lt) { Swal.showValidationMessage('Preencha KM e litros.'); return false; }
-            if (kmMin && km < kmMin) { Swal.showValidationMessage(`KM menor que o do abastecimento anterior (${fmtKm(kmMin)}).`); return false; }
-            return { km, lt };
-        } });
-    if (!r.isConfirmed) return;
-    if (!(await adicionarNaFila({ acao: "editar_abastecimento", id_transacao: id, km: r.value.km, litros: r.value.lt }))) return;
-    // vai na fila com o ID do lançamento original: é por ele que o servidor acha a linha
-    i.km = r.value.km; i.litros = r.value.lt;
-    // recalcula a média deste e do próximo abastecimento da placa (o próximo depende deste KM)
-    daPlaca.forEach((h, k) => { if (k === 0) return; let antKm = numKm(daPlaca[k - 1].km); if (h === i || daPlaca[k - 1] === i) h.media = antKm && h.km > antKm ? Math.round((h.km - antKm) / h.litros * 100) / 100 : null; });
-    salvarCacheLocal(); renderizarHistoricoAbast();
-    mostrarToast("<i class='ph ph-check-circle'></i> Edição salva", "#059669");
+async function abrirPainelGestor() {
+    if (!podeVerPainel()) return;
+    esconderTodasTelas(); document.getElementById('tela-gestor').style.display = 'flex';
+    let cache = null; try { cache = JSON.parse(localStorage.getItem(CHAVE_PAINEL)); } catch (e) {}
+    window.painelGestor = cache;
+    renderizarPainelGestor(!cache);
+    if (!navigator.onLine) { if (!cache) document.getElementById('conteudo-gestor').innerHTML = '<p class="sem-resultado"><i class="ph ph-wifi-x"></i> Sem internet. Abra o painel com internet pelo menos uma vez.</p>'; return; }
+    try {
+        let r = await chamarAPI({ acao: 'painel' });
+        if (r.sucesso) { window.painelGestor = r; try { localStorage.setItem(CHAVE_PAINEL, JSON.stringify(r)); } catch (e) {} if (document.getElementById('tela-gestor').style.display === 'flex') renderizarPainelGestor(false); }
+        else if (r.erro && !r.sessao_invalida) Swal.fire('Painel do Gestor', escHtml(r.erro), 'warning');
+    } catch (e) { if (!cache) document.getElementById('conteudo-gestor').innerHTML = '<p class="sem-resultado"><i class="ph ph-wifi-x"></i> Não foi possível carregar o painel. Tente de novo.</p>'; }
+}
+function mudarMesGestor(m) { mesGestor = m; renderizarPainelGestor(false); }
+function filtrarTipoGestor(f) { filtroGestor = f; renderizarPainelGestor(false); }
+function filtrarPlacaGestor(v) {
+    buscaGestor = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    let n = 0; document.querySelectorAll('#tabela-consumo-gestor tbody tr').forEach(tr => { let ok = !buscaGestor || tr.dataset.placa.includes(buscaGestor); tr.style.display = ok ? '' : 'none'; if (ok) n++; });
+    let av = document.getElementById('busca-gestor-vazio'); if (av) av.style.display = n ? 'none' : 'block';
+}
+function fazerChecklistDe(placa) { window.moduloAtual = 'Checklist'; selecionarPlaca(placa); }
+
+// Placas que ainda não fizeram o checklist nesta semana (domingo a sábado)
+function pendentesSemana() { return Object.keys(window.frota).sort().filter(p => !feitoNaSemana(p)); }
+
+function calcPainelGestor() {
+    let P = window.painelGestor || { mensal: {} }, M = P.mensal || {};
+    let atual = chaveMesDe(new Date());
+    let meses = [...new Set(Object.keys(M).concat([atual]))].sort().reverse();
+    let sel = mesGestor && meses.includes(mesGestor) ? mesGestor : atual, ant = mesAnteriorDe(sel), ehAtual = sel === atual;
+    let vazio = { grupos: { MOTO: { gasolina: 0, alcool: 0, km: 0, lp: 0, placas: [] }, CARRO: { gasolina: 0, alcool: 0, km: 0, lp: 0, placas: [] } }, veiculos: {}, checklists: {} };
+    let D = M[sel] || vazio, A = M[ant] || vazio;
+    let ativos = Object.keys(window.frota).sort();
+    let pend = pendentesSemana(), feitos = ativos.length - pend.length, pct = ativos.length ? Math.round(feitos / ativos.length * 100) : 0;
+    let porTipo = t => { let l = ativos.filter(p => window.frota[p].tipo === t); return { total: l.length, feitos: l.filter(p => !pend.includes(p)).length }; };
+    let hoje = new Date(), diaMes = hoje.getDate();
+    let totChk = ativos.reduce((t, p) => t + (D.checklists[p] || 0), 0), semChkMes = ativos.filter(p => !D.checklists[p]);
+    let semanas = ehAtual ? Math.max(1, Math.ceil(diaMes / 7)) : Math.round(new Date(+sel.slice(0, 4), +sel.slice(5), 0).getDate() / 7);
+    let esperado = ativos.length * semanas, pctMes = esperado ? Math.min(100, Math.round(totChk / esperado * 100)) : 0;
+    let linhas = [...new Set(Object.keys(D.veiculos).concat(Object.keys(A.veiculos)))].map(p => {
+        let v = D.veiculos[p] || { gasolina: 0, alcool: 0, km: 0, lp: 0, n: 0 }, va = A.veiculos[p] || { km: 0, lp: 0, n: 0 }, f = window.frota[p] || {};
+        let media = v.lp ? v.km / v.lp : 0, mediaA = va.lp ? va.km / va.lp : 0, comparavel = v.n >= 2 && va.n >= 2;
+        return { placa: p, tipo: f.tipo || '', modelo: f.modelo || '', mot: nomeMotorista(f.motorista), media, mediaAnt: comparavel ? mediaA : 0, km: v.km, gas: v.gasolina, alc: v.alcool, litros: v.gasolina + v.alcool, queda: comparavel && media && mediaA ? (media - mediaA) / mediaA : 0 };
+    }).filter(l => l.litros && (filtroGestor === 'todos' || (filtroGestor === 'motos' ? l.tipo === 'MOTO' : l.tipo === 'CARRO')))
+      .sort((a, b) => ((a.queda <= -0.2) === (b.queda <= -0.2) ? 0 : (a.queda <= -0.2 ? -1 : 1)) || (b.litros - a.litros));
+    return { P, atual, meses, sel, ant, ehAtual, D, A, ativos, pend, feitos, pct, porTipo, totChk, semChkMes, esperado, pctMes, linhas };
+}
+
+function renderizarPainelGestor(carregando) {
+    let alvo = document.getElementById('conteudo-gestor'); if (!alvo) return;
+    if (carregando) { alvo.innerHTML = '<p class="sem-resultado"><i class="ph ph-spinner ph-spin"></i> Carregando painel...</p>'; document.getElementById('gestor-atualizado').textContent = ''; return; }
+    let { P, atual, meses, sel, ant, ehAtual, D, A, ativos, pend, feitos, pct, porTipo, totChk, semChkMes, esperado, pctMes, linhas } = calcPainelGestor();
+    let ger = P.gerado_em ? new Date(P.gerado_em) : null;
+    document.getElementById('gestor-atualizado').textContent = ger && !isNaN(ger) ? `Dados de ${dataBR(dataHoraLocalISO(ger).slice(0, 10))} às ${dataHoraLocalISO(ger).slice(11, 16)}` : '';
+    let pm = porTipo('MOTO'), pc = porTipo('CARRO');
+    let blocoTipo = t => {
+        let G = D.grupos[t], Ga = A.grupos[t], media = G.lp ? G.km / G.lp : 0, mediaA = Ga.lp ? Ga.km / Ga.lp : 0;
+        return `<div class="bloco-op">
+        <div class="bloco-op-nome"><i class="ph ${t === 'MOTO' ? 'ph-motorcycle' : 'ph-car'}"></i> ${t === 'MOTO' ? 'Motos' : 'Carros'} <small>${G.placas.length} placa${G.placas.length === 1 ? '' : 's'} abasteceram · KM rodado ${fmtKm(G.km)}</small></div>
+        <div class="kpis">
+          <div class="kpi"><small>Gasolina</small><b>${fmtLitros(G.gasolina)} L</b>${variacao(G.gasolina, Ga.gasolina, true)}</div>
+          <div class="kpi"><small>Álcool</small><b>${fmtLitros(G.alcool)} L</b>${variacao(G.alcool, Ga.alcool, true)}</div>
+          <div class="kpi"><small>Média km/L</small><b>${fmtKmL(media)}</b>${variacao(media, mediaA, false)}</div>
+        </div>${G.placas.length ? `<details class="seg-det" style="margin:0 2px 8px;"><summary>Ver placas</summary><div>${G.placas.join(', ')}</div></details>` : ''}</div>`;
+    };
+    let tabela = linhas.length ? `<table class="tabela-consumo" id="tabela-consumo-gestor"><thead><tr><th>Veículo</th><th class="num">km/L</th><th class="num">Litros</th><th class="num">KM</th></tr></thead><tbody>${linhas.map(l => `
+        <tr data-placa="${escHtml(l.placa)}" class="${l.queda <= -0.2 ? 'alerta-consumo' : ''}"><td><b>${escHtml(l.placa)}</b><small>${escHtml(l.modelo)}${l.mot ? ' · ' + escHtml(l.mot) : ''}</small></td>
+        <td class="num"><b>${fmtKmL(l.media)}</b><small>${variacao(l.media, l.mediaAnt, false)}</small></td>
+        <td class="num">${fmtLitros(l.litros)}<small>${l.gas && l.alc ? `G ${fmtLitros(l.gas)} · A ${fmtLitros(l.alc)}` : (l.alc ? 'álcool' : 'gasolina')}</small></td>
+        <td class="num">${l.km ? fmtKm(l.km) : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="lista-alertas-vazia">Nenhum abastecimento neste mês.</p>';
+
+    alvo.innerHTML = `
+      <div class="filtro-mes"><label class="info-label" style="margin:0;"><i class="ph ph-calendar-blank"></i> Mês:</label>
+        <select class="input-campo" style="margin:0;" onchange="mudarMesGestor(this.value)">${meses.map(m => `<option value="${m}" ${m === sel ? 'selected' : ''}>${nomeMes(m)}${m === atual ? ' (atual)' : ''}</option>`).join('')}</select></div>
+      ${blocoTipo('MOTO')}${blocoTipo('CARRO')}
+      ${ehAtual ? `<div class="card">
+        <h3 class="card-titulo"><i class="ph ph-check-square"></i> Checklists da semana</h3>
+        <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:600;"><span>${feitos} de ${ativos.length} feitos</span><span style="color:${pct === 100 ? 'var(--sem-verde)' : 'var(--text-muted)'}">${pct}%</span></div>
+        <div class="barra-prog"><span style="width:${pct}%"></span></div>
+        <p class="nota-gerente" style="margin:-4px 0 10px;"><i class="ph ph-motorcycle"></i> Motos ${pm.feitos}/${pm.total} · <i class="ph ph-car"></i> Carros ${pc.feitos}/${pc.total}</p>
+        ${pend.length ? `<p class="info-label" style="margin:0 0 8px;">Faltam (toque para fazer):</p><div class="chips-pend">${pend.map(p => `<button type="button" class="chip-pend" onclick="fazerChecklistDe('${escHtml(p)}')">${escHtml(p)}</button>`).join('')}</div>
+        <button type="button" class="btn-whats" onclick="abrirLembreteWhats()"><i class="ph ph-whatsapp-logo"></i> Enviar lembrete no grupo</button>` : '<div class="chips-pend"><span class="chip-pend ok">✓ Todos os veículos fizeram o checklist</span></div>'}
+        <p class="nota-gerente">A semana começa no domingo.</p>
+      </div>` : ''}
+      <div class="card">
+        <h3 class="card-titulo"><i class="ph ph-calendar-check"></i> Checklists em ${nomeMes(sel)}</h3>
+        <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:600;"><span>${totChk} feitos (esperado ≈ ${esperado}: 1 por veículo por semana)</span><span>${pctMes}%</span></div>
+        <div class="barra-prog"><span style="width:${pctMes}%"></span></div>
+        ${semChkMes.length ? `<p class="info-label" style="margin:0 0 8px;">Sem nenhum checklist no mês:</p><div class="chips-pend">${semChkMes.map(p => `<span class="chip-pend">${escHtml(p)}</span>`).join('')}</div>` : '<div class="chips-pend"><span class="chip-pend ok">✓ Todos os veículos têm checklist no mês</span></div>'}
+      </div>
+      <div class="card">
+        <h3 class="card-titulo"><i class="ph ph-gas-pump"></i> Consumo por veículo</h3>
+        <div class="filtro-grupos">${[['todos', 'Todos'], ['motos', 'Motos'], ['carros', 'Carros']].map(([k, n]) => `<button type="button" class="${k === filtroGestor ? 'ativo' : ''}" onclick="filtrarTipoGestor('${k}')">${n}</button>`).join('')}</div>
+        <input type="search" class="input-campo" placeholder="Buscar placa..." value="${escHtml(buscaGestor)}" oninput="filtrarPlacaGestor(this.value)" style="margin:0 0 10px;">
+        ${tabela}
+        <p class="lista-alertas-vazia" id="busca-gestor-vazio" style="display:none;">Nenhuma placa encontrada.</p>
+        <p class="nota-gerente">Comparado com ${nomeMes(ant)}. km/L = KM rodado entre abastecimentos seguidos ÷ litros (gasolina e álcool juntos; o álcool rende menos). Linhas em vermelho: média caiu 20% ou mais (só compara com 2+ abastecimentos em cada mês). Saltos acima de ${fmtKm(SALTO_KM_MAX.MOTO)} km (moto) e ${fmtKm(SALTO_KM_MAX.CARRO)} km (carro) são ignorados.</p>
+      </div>`;
+    if (buscaGestor) filtrarPlacaGestor(buscaGestor);
+}
+
+/* ---------- Lembrete do checklist para o grupo do WhatsApp ---------- */
+function montarLembreteWhats() {
+    let pend = pendentesSemana(), h = new Date().getHours();
+    let saud = h < 12 ? 'Bom dia' : (h < 18 ? 'Boa tarde' : 'Boa noite');
+    let ini = inicioDaSemana(), fim = new Date(ini); fim.setDate(ini.getDate() + 6);
+    let dm = d => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+    let linha = p => { let v = window.frota[p], n = nomeMotorista(v.motorista); return `• ${p}${n ? ' – ' + n : ''}`; };
+    let motos = pend.filter(p => window.frota[p].tipo === 'MOTO'), carros = pend.filter(p => window.frota[p].tipo === 'CARRO');
+    return [`🔔 *Lembrete do checklist semanal*`, ``,
+        `${saud}, pessoal! 👋`,
+        `Passando para lembrar do checklist desta semana (${dm(ini)} a ${dm(fim)}). Ainda não apareceu no sistema o checklist destes veículos:`,
+        ...(motos.length ? [``, `🏍️ *Motos*`, ...motos.map(linha)] : []),
+        ...(carros.length ? [``, `🚗 *Carros*`, ...carros.map(linha)] : []),
+        ``, `É rapidinho: abra o app *Lince Carros e Motos* › *Checklist* e escolha a placa. Se você já fez e o veículo está na lista, é só abrir o app com internet que ele envia sozinho. 😉`,
+        ``, `Obrigado! 🙏`].join('\n');
+}
+async function abrirLembreteWhats() {
+    let r = await Swal.fire({ title: 'Lembrete para o grupo', confirmButtonText: '<i class="ph ph-whatsapp-logo"></i> Abrir WhatsApp', denyButtonText: '<i class="ph ph-copy"></i> Copiar', cancelButtonText: 'Fechar',
+        showDenyButton: true, showCancelButton: true, confirmButtonColor: '#16a34a', denyButtonColor: '#374151',
+        html: `<p style="font-size:12px; color:#6b7280; margin:0 0 8px;">Pode ajustar o texto antes de enviar. No WhatsApp, escolha o grupo do checklist.</p><textarea id="txt-lembrete" class="input-campo txt-lembrete" rows="14">${escHtml(montarLembreteWhats())}</textarea>`,
+        preConfirm: () => document.getElementById('txt-lembrete').value, preDeny: () => document.getElementById('txt-lembrete').value });
+    if (r.isConfirmed) window.open('https://wa.me/?text=' + encodeURIComponent(r.value), '_blank');
+    else if (r.isDenied) {
+        let ok = false; try { await navigator.clipboard.writeText(r.value); ok = true; } catch (e) {}
+        if (!ok) { let t = document.createElement('textarea'); t.value = r.value; document.body.appendChild(t); t.select(); try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); }
+        mostrarToast(ok ? "<i class='ph ph-check-circle'></i> Mensagem copiada: cole no grupo" : "<i class='ph ph-warning'></i> Não deu para copiar", ok ? "#059669" : "#dc2626");
+    }
 }

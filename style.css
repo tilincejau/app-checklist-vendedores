@@ -612,3 +612,9 @@ button[id^="btn-editar"]:hover { background: #d1fae5 !important; }
 .tag-comb.alc { background: #dcfce7; color: #15803d; }
 .btn-edit-hist { margin-left: auto; border: none; background: #e5e7eb; border-radius: 6px; padding: 3px 7px; font-size: 11px; font-weight: 700; font-family: 'Inter', sans-serif; cursor: pointer; color: #374151; }
 .btn-edit-hist i.ph { margin-right: 2px; }
+
+/* ---------- cm-v6: Painel do Gestor ---------- */
+.btn-whats { display: flex; align-items: center; justify-content: center; gap: 4px; width: 100%; margin-top: 12px; border: none; border-radius: 12px; padding: 12px; background: #16a34a; color: #fff; font-family: 'Inter', sans-serif; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 12px rgba(22, 163, 74, 0.25); }
+.btn-whats:active { transform: scale(0.98); }
+.txt-lembrete { font-size: 13px !important; line-height: 1.4; margin: 0 !important; resize: vertical; text-align: left; }
+.tabela-consumo td small .var { font-size: 11px; }

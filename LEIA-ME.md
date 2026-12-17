@@ -8,7 +8,7 @@ Nesta etapa: **Checklist** (liberado para todos os usuários da aba Usuarios).
 
 ## 1. Backend (Apps Script)
 1. Abra a planilha **Base_dados_logística_carros_e_motos** › Extensões › Apps Script.
-2. Crie três arquivos e cole: `apps-script/Codigo.gs`, `apps-script/PdfChecklist.gs` e `apps-script/Abastecimento.gs`.
+2. Crie quatro arquivos e cole: `apps-script/Codigo.gs`, `apps-script/PdfChecklist.gs`, `apps-script/Abastecimento.gs` e `apps-script/Painel.gs`.
    (Se o script NÃO for criado pela própria planilha, preencha `SPREADSHEET_ID` no topo do Codigo.gs.)
 3. Implantar › Nova implantação › **App da Web** · Executar como: **Eu** · Quem pode acessar: **Qualquer pessoa**.
 4. Autorize (Planilhas + Drive) e copie a URL que termina em `/exec`.
@@ -58,4 +58,7 @@ PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 
 - Veículo com "EV" ou "ELÉTRICO" no modelo não tem bloco de óleo.
 
 ## Ao atualizar o Apps Script
-Cole de novo **os três** arquivos (Codigo.gs, PdfChecklist.gs e Abastecimento.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v4).
+Cole de novo **os quatro** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs e Painel.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v5).
+
+## Painel do Gestor
+Aparece só para quem tem **ADMIN** ou **GERENTE** na coluna `perfil` da aba Usuarios (o servidor também confere). Quem já estava logado precisa sair e entrar de novo para o botão aparecer.
