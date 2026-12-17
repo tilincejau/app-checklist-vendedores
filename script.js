@@ -6,7 +6,7 @@
    para não misturar com o app de caminhões se os dois ficarem no mesmo site.
    ========================================================= */
 
-const API_URL = "COLE_AQUI_A_URL_DO_APPS_SCRIPT"; // termina em /exec
+const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
 const APP_BUILD = "cm-v1";
 
