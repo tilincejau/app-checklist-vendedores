@@ -66,4 +66,5 @@ Aparece só para quem tem **ADMIN** ou **GERENTE** na coluna `perfil` da aba Usu
 
 ## Ficha Técnica
 Só ADMIN e GERENTE. Toda edição feita pela ficha fica registrada na aba **Log_Edicoes_Ficha** (data, usuário, placa, campo, de, para), criada sozinha.
+**Alertas da Frota** (menu, só ADMIN e GERENTE): cards Óleos, Kit Relação, Pneus e Rodízio com semáforo; tocando abre a lista com o botão Atualizar (mesma edição da ficha, também registrada no log).
 Semáforos: óleo e rodízio pelo KM que falta; kit relação e pneus pelo % da vida estimada (verde < 60%, amarelo 60–85%, vermelho a partir de 85%). Pneu marcado CARECA no último checklist fica vermelho.

@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v7";
+const APP_BUILD = "cm-v9";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -321,8 +321,8 @@ function voltarParaPlacas() {
     let mod = window.moduloAtual, leg = document.getElementById('legenda-placas');
     document.getElementById('subtitulo-placas').innerHTML = mod === 'Abastecimento' ? '<i class="ph ph-gas-pump"></i> Abastecimento' : (mod === 'Ficha' ? '<i class="ph ph-file-text"></i> Ficha Técnica' : '<i class="ph ph-check-square"></i> Checklist');
     if (!leg.dataset.checklist) leg.dataset.checklist = leg.innerHTML;
-    leg.innerHTML = mod === 'Ficha' ? LEGENDA_FICHA : leg.dataset.checklist;
-    leg.style.display = mod === 'Abastecimento' ? 'none' : 'flex';
+    leg.innerHTML = leg.dataset.checklist;
+    leg.style.display = mod === 'Checklist' ? 'flex' : 'none';
     document.getElementById('tela-placas').style.display = 'flex'; renderizarPlacas();
 }
 function abrirListaPlacas(modulo) { window.moduloAtual = modulo || 'Checklist'; document.getElementById('busca-placa').value = ''; voltarParaPlacas(); }
@@ -375,7 +375,7 @@ function meusVeiculos() {
     return Object.values(window.frota).filter(v => String(v.motorista || "").split('-')[0].trim().toUpperCase() === u).map(v => v.placa).sort();
 }
 function renderizarMeusVeiculos() {
-    atualizarTileGestor();
+    atualizarTileGestor(); renderizarAlertas();
     let alvo = document.getElementById('menu-meus-veiculos'); if (!alvo) return;
     alvo.innerHTML = meusVeiculos().map(p => {
         let v = window.frota[p], feito = feitoNaSemana(p), oleo = ehEletrico(v) ? { cor: 'verde', txt: 'elétrico, sem troca' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[v.tipo]);
@@ -392,8 +392,8 @@ function htmlPlaca(placa) {
     let p = escHtml(placa), v = window.frota[placa] || {}, oleo = ehEletrico(v) ? { cor: 'verde' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[v.tipo] || 300);
     let mot = nomeMotorista(v.motorista) || "Sem motorista";
     let abast = window.moduloAtual === 'Abastecimento';
-    if (window.moduloAtual === 'Ficha') return `<div class="placa-wrap" data-placa="${p}"><button type="button" class="placa-mercosul${placa.length > 7 ? ' placa-longa' : ''}" onclick="selecionarPlaca('${p}')" aria-label="Placa ${p}"><img class="placa-foto" alt="" src="img/placas/${p}.png" data-tentativas="img/${p}.png" onload="this.parentNode.classList.add('com-imagem')" onerror="proximaImgPlaca(this)"><span class="placa-faixa"><span class="placa-pais">BRASIL</span><span class="placa-bandeira"></span></span><span class="placa-corpo"><span class="placa-br">BR</span><span class="placa-num">${p}</span></span></button><div class="placa-legenda">${sinaisHtml(v)}</div></div>`;
-    return `<div class="placa-wrap" data-placa="${p}"><button type="button" class="placa-mercosul${placa.length > 7 ? ' placa-longa' : ''}" onclick="selecionarPlaca('${p}')" aria-label="Placa ${p}"><img class="placa-foto" alt="" src="img/placas/${p}.png" data-tentativas="img/${p}.png" onload="this.parentNode.classList.add('com-imagem')" onerror="proximaImgPlaca(this)"><span class="placa-faixa"><span class="placa-pais">BRASIL</span><span class="placa-bandeira"></span></span><span class="placa-corpo"><span class="placa-br">BR</span><span class="placa-num">${p}</span></span></button>${abast ? '' : `<div class="placa-check" id="check-${p}" style="display:${feitoNaSemana(placa) ? 'flex' : 'none'}"><i class="ph-fill ph-check-circle" style="color:#10b981;"></i></div>`}<div class="placa-legenda">${abast ? `<i class="ph ph-gas-pump" style="margin:0; font-size:12px;"></i><span>${escHtml(mot)} · ${v.ult_abast && v.ult_abast.data ? dataBR(String(v.ult_abast.data).slice(0, 10)).slice(0, 5) : 'sem registro'}</span>` : `<i class="dot ${oleo.cor}"></i><span>${escHtml(mot)}</span>`}</div></div>`;
+    if (window.moduloAtual === 'Ficha') return `<div class="placa-wrap" data-placa="${p}"><button type="button" class="placa-mercosul${placa.length > 7 ? ' placa-longa' : ''}" onclick="selecionarPlaca('${p}')" aria-label="Placa ${p}"><img class="placa-foto" alt="" src="img/placas/${p}.png" data-tentativas="img/${p}.png" onload="this.parentNode.classList.add('com-imagem')" onerror="proximaImgPlaca(this)"><span class="placa-faixa"><span class="placa-pais">BRASIL</span><span class="placa-bandeira"></span></span><span class="placa-corpo"><span class="placa-br">BR</span><span class="placa-num">${p}</span></span></button></div>`;
+    return `<div class="placa-wrap" data-placa="${p}"><button type="button" class="placa-mercosul${placa.length > 7 ? ' placa-longa' : ''}" onclick="selecionarPlaca('${p}')" aria-label="Placa ${p}"><img class="placa-foto" alt="" src="img/placas/${p}.png" data-tentativas="img/${p}.png" onload="this.parentNode.classList.add('com-imagem')" onerror="proximaImgPlaca(this)"><span class="placa-faixa"><span class="placa-pais">BRASIL</span><span class="placa-bandeira"></span></span><span class="placa-corpo"><span class="placa-br">BR</span><span class="placa-num">${p}</span></span></button>${abast ? '' : `<div class="placa-check" id="check-${p}" style="display:${feitoNaSemana(placa) ? 'flex' : 'none'}"><i class="ph-fill ph-check-circle" style="color:#10b981;"></i></div>`}</div>`;
 }
 // Imagem da placa: img/placas/PLACA.png, depois img/PLACA.png; sem imagem, fica a placa desenhada em CSS
 function proximaImgPlaca(img) {
@@ -1029,7 +1029,6 @@ async function abrirLembreteWhats() {
    ========================================================= */
 const VIDA_RELACAO_KM = 20000; // vida estimada do kit relação da moto
 const ORDEM_COR = { cinza: 0, verde: 1, amar: 2, verm: 3 };
-const LEGENDA_FICHA = `<span><i class="ph ph-drop"></i> Óleo</span><span><i class="ph ph-link-simple"></i> Relação</span><span><i class="ph ph-tire"></i> Pneus</span><span><i class="ph ph-arrows-clockwise"></i> Rodízio</span><span><i class="dot verde"></i>ok <i class="dot amar"></i>atenção <i class="dot verm"></i>trocar</span>`;
 function corPct(pct) { return pct >= 85 ? 'verm' : (pct >= 60 ? 'amar' : 'verde'); }
 function piorCor(cores) { return cores.reduce((a, c) => ORDEM_COR[c] > ORDEM_COR[a] ? c : a, 'cinza'); }
 function vidaPneuKm(tipo, pos) { return tipo === 'MOTO' ? VIDA_PNEU_MOTO_KM[pos] : VIDA_PNEU_CARRO_KM; }
@@ -1055,10 +1054,6 @@ function statusVeiculo(v) {
     st.pneusLista = pneusDoVeiculo(v);
     st.pneus = { cor: piorCor(st.pneusLista.map(p => p.cor)) };
     return st;
-}
-function sinaisHtml(v) {
-    let st = statusVeiculo(v), s = (ic, cor, tit) => `<span class="sinal ${cor}" title="${tit}"><i class="ph ${ic}"></i></span>`;
-    return `<span class="sinais">${st.oleo ? s('ph-drop', st.oleo.cor, 'Óleo') : ''}${st.relacao ? s('ph-link-simple', st.relacao.cor, 'Kit relação') : ''}${s('ph-tire', st.pneus.cor, 'Pneus')}${st.rodizio ? s('ph-arrows-clockwise', st.rodizio.cor, 'Rodízio') : ''}</span>`;
 }
 function pill(cor, txt) { return `<span class="pill ${cor}">${escHtml(txt)}</span>`; }
 function barraVida(pct) { if (pct === null || pct === undefined) return ''; let c = { verde: 'var(--sem-verde)', amar: 'var(--sem-amar)', verm: 'var(--sem-verm)' }[corPct(pct)]; return `<div class="barra-vida"><span style="width:${Math.min(pct, 100)}%; background:${c};"></span></div>`; }
@@ -1175,4 +1170,97 @@ async function editarFicha(secao) {
     let res = await aguardarEnvio(pl._localId);
     if (res === 'enviado') { Swal.close(); mostrarToast("<i class='ph ph-check-circle'></i> Ficha atualizada na planilha", "#059669"); }
     else Swal.fire({ icon: 'warning', title: 'Alteração guardada', html: res === 'offline' ? 'Sem internet: vai para a planilha quando o sinal voltar.' : 'Ainda não confirmada. O app continua tentando (veja o aviso no topo).', confirmButtonColor: '#1a4d2e' });
+}
+
+/* =========================================================
+   ALERTAS DA FROTA (menu, ADMIN e GERENTE) — igual ao app de caminhões
+   Óleos e Rodízio: pelo KM que falta. Kit Relação e Pneus: pelo % da vida
+   (amarelo a partir de 60%, vermelho a partir de 85%; pneu CARECA no último checklist = vermelho).
+   ========================================================= */
+const ALERTAS = {
+    oleo: { nome: 'Óleos', icone: 'ph-drop', secao: 'oleo', verbo: ['vencido', 'vencidos', 'a vencer'] },
+    relacao: { nome: 'Kit Relação', icone: 'ph-link-simple', secao: 'relacao', verbo: ['para trocar', 'para trocar', 'em atenção'] },
+    pneus: { nome: 'Pneus', icone: 'ph-tire', secao: 'pneus', verbo: ['para trocar', 'para trocar', 'em atenção'] },
+    rodizio: { nome: 'Rodízio', icone: 'ph-arrows-clockwise', secao: 'pneus', verbo: ['vencido', 'vencidos', 'a vencer'] }
+};
+const NIVEL_DA_COR = { verm: 'vencido', amar: 'alerta', verde: 'ok', cinza: 'sem' };
+let alertaAberto = null, filtroAlertaAtual = 'atencao';
+
+function itensDoAlerta(tipo) {
+    const peso = { vencido: 0, alerta: 1, ok: 2, sem: 3 };
+    let itens = [];
+    Object.keys(window.frota).forEach(p => {
+        let v = window.frota[p], k = numKm(v.km_atual), st = statusVeiculo(v);
+        if (tipo === 'oleo' && st.oleo) {
+            let s = st.oleo; itens.push({ placa: p, nivel: NIVEL_DA_COR[s.cor], ordem: s.falta === null ? 0 : s.falta, texto: s.falta === null ? 'Sem KM da próxima troca' : (s.falta > 0 ? (s.cor === 'verde' ? 'Em dia · faltam ' : 'Faltam ') + fmtKm(s.falta) + ' km' : s.txt), detalhe: `KM atual ${fmtKm(k)}${v.km_oleo ? ' · Troca em ' + fmtKm(v.km_oleo) : ''}` });
+        }
+        if (tipo === 'relacao' && st.relacao) {
+            let r = st.relacao; itens.push({ placa: p, nivel: NIVEL_DA_COR[r.cor], ordem: -(r.pct || 0), texto: r.rodado === null ? 'Sem KM da última troca' : `Rodando ${fmtKm(r.rodado)} km · ${r.pct}% da vida`, detalhe: r.km ? `Trocado com ${fmtKm(r.km)} km · KM atual ${fmtKm(k)}` : '' });
+        }
+        if (tipo === 'pneus') st.pneusLista.forEach(pn => itens.push({ placa: p, sub: pn.nome.replace('Pneu ', ''), nivel: NIVEL_DA_COR[pn.cor], ordem: -(pn.pct || 0),
+            texto: /CARECA/.test(pn.estado) ? 'Marcado CARECA no último checklist' : (pn.rodado === null ? (pn.estado ? 'Sem KM da troca · último checklist: ' + ((ESTADOS_PNEU.find(e => e.v === pn.estado) || {}).t || pn.estado) : 'Sem KM da troca') : `${fmtKm(pn.rodado)} km rodados · ${pn.pct}% da vida`),
+            detalhe: pn.kmTroca ? `Trocado ${pn.data ? 'em ' + dataBR(pn.data) + ' ' : ''}com ${fmtKm(pn.kmTroca)} km` : '' }));
+        if (tipo === 'rodizio' && st.rodizio) {
+            let s = st.rodizio; itens.push({ placa: p, nivel: NIVEL_DA_COR[s.cor], ordem: s.falta === null ? 0 : s.falta, texto: s.falta === null ? 'Sem KM do próximo rodízio' : (s.falta > 0 ? (s.cor === 'verde' ? 'Em dia · faltam ' : 'Faltam ') + fmtKm(s.falta) + ' km' : s.txt), detalhe: `KM atual ${fmtKm(k)}${v.km_rodizio ? ' · Rodízio em ' + fmtKm(v.km_rodizio) : ''}` });
+        }
+    });
+    return itens.sort((a, b) => (peso[a.nivel] - peso[b.nivel]) || (a.ordem - b.ordem) || a.placa.localeCompare(b.placa));
+}
+
+function renderizarAlertas() {
+    let painel = document.getElementById('painel-alertas'), grid = document.getElementById('grid-alertas'); if (!painel) return;
+    painel.style.display = podeVerPainel() ? 'block' : 'none'; if (!podeVerPainel()) return;
+    if (!Object.keys(window.frota).length) { grid.innerHTML = `<p class="lista-alertas-vazia" style="grid-column:1/-1;">Sincronize para carregar os alertas.</p>`; document.getElementById('alertas-resumo').textContent = ''; return; }
+    let totV = 0, totA = 0;
+    grid.innerHTML = Object.keys(ALERTAS).map(tipo => {
+        let a = ALERTAS[tipo], it = itensDoAlerta(tipo), c = { vencido: 0, alerta: 0, ok: 0, sem: 0 }; it.forEach(i => c[i.nivel]++);
+        totV += c.vencido; totA += c.alerta;
+        let nivel = c.vencido ? 'vencido' : (c.alerta ? 'alerta' : (c.ok ? 'ok' : 'sem'));
+        let status = c.vencido ? `${c.vencido} ${c.vencido > 1 ? a.verbo[1] : a.verbo[0]}` : (c.alerta ? `${c.alerta} ${a.verbo[2]}` : (c.ok ? 'Tudo em dia' : 'Sem registros'));
+        return `<button type="button" class="card-alerta nivel-${nivel}" onclick="abrirModalAlertas('${tipo}')">
+            <div class="card-alerta-topo"><span class="card-alerta-icone"><i class="ph ${a.icone}"></i></span><div><div class="card-alerta-nome">${a.nome}</div><div class="card-alerta-status">${status}</div></div></div>
+            <div class="semaforo" aria-label="Vermelho ${c.vencido}, amarelo ${c.alerta}, verde ${c.ok}">
+                <div class="semaforo-luz verm${c.vencido ? ' acesa' : ''}"><span></span><b>${c.vencido}</b></div>
+                <div class="semaforo-luz amar${c.alerta ? ' acesa' : ''}"><span></span><b>${c.alerta}</b></div>
+                <div class="semaforo-luz verde${c.ok ? ' acesa' : ''}"><span></span><b>${c.ok}</b></div>
+            </div>
+            ${c.sem ? `<div class="card-alerta-sem">${c.sem} sem registro</div>` : ''}
+        </button>`;
+    }).join('');
+    document.getElementById('alertas-resumo').innerHTML = (totV || totA) ? `<span style="color:var(--sem-verm)">${totV} vermelho${totV !== 1 ? 's' : ''}</span> · <span style="color:#b45309">${totA} em atenção</span>` : '<span style="color:var(--sem-verde)">Tudo em dia</span>';
+}
+
+function abrirModalAlertas(tipo) {
+    alertaAberto = tipo;
+    let it = itensDoAlerta(tipo);
+    filtroAlertaAtual = it.some(i => i.nivel === 'vencido' || i.nivel === 'alerta') ? 'atencao' : 'todos';
+    document.getElementById('modal-alertas-titulo').innerHTML = `<i class="ph ${ALERTAS[tipo].icone}"></i> ${ALERTAS[tipo].nome}`;
+    renderizarListaAlertas();
+    document.getElementById('modal-alertas').style.display = 'flex';
+}
+function fecharModalAlertas() { document.getElementById('modal-alertas').style.display = 'none'; alertaAberto = null; }
+function filtrarAlertas(f) { filtroAlertaAtual = f; renderizarListaAlertas(); }
+function renderizarListaAlertas() {
+    if (!alertaAberto) return;
+    let a = ALERTAS[alertaAberto], it = itensDoAlerta(alertaAberto), c = { vencido: 0, alerta: 0, ok: 0, sem: 0 }; it.forEach(i => c[i.nivel]++);
+    let verm = a.verbo[0] === 'vencido' ? 'Vencidos' : 'Para trocar', amar = a.verbo[2] === 'a vencer' ? 'A vencer' : 'Atenção';
+    let filtros = [['atencao', `Atenção (${c.vencido + c.alerta})`], ['vencido', `${verm} (${c.vencido})`], ['alerta', `${amar} (${c.alerta})`], ['ok', `Em dia (${c.ok})`], ['sem', `Sem registro (${c.sem})`], ['todos', `Todos (${it.length})`]]
+        .filter(f => f[0] === 'todos' || f[0] === 'atencao' || c[f[0]] > 0);
+    document.getElementById('filtro-alertas').innerHTML = filtros.map(f => `<button type="button" class="${f[0] === filtroAlertaAtual ? 'ativo' : ''}" onclick="filtrarAlertas('${f[0]}')">${f[1]}</button>`).join('');
+    let vis = it.filter(i => filtroAlertaAtual === 'todos' || (filtroAlertaAtual === 'atencao' ? (i.nivel === 'vencido' || i.nivel === 'alerta') : i.nivel === filtroAlertaAtual));
+    let lista = document.getElementById('lista-alertas');
+    if (!vis.length) { lista.innerHTML = `<div class="lista-alertas-vazia"><i class="ph-fill ph-check-circle" style="color:var(--sem-verde); font-size:28px; display:block; margin:0 auto 6px;"></i>Nenhum veículo nesta lista.</div>`; return; }
+    lista.innerHTML = vis.map(i => {
+        let v = window.frota[i.placa] || {}, sub = [v.modelo, nomeMotorista(v.motorista)].filter(Boolean).map(escHtml).join(' · ');
+        return `<div class="item-alerta ${i.nivel}"><span class="bolinha"></span><div class="item-alerta-info"><b>${escHtml(i.placa)}${i.sub ? ` <span class="tag-oleo">${escHtml(i.sub)}</span>` : ''}</b><small class="txt-status">${escHtml(i.texto)}</small>${i.detalhe ? `<small>${escHtml(i.detalhe)}</small>` : ''}${sub ? `<small>${sub}</small>` : ''}</div><button type="button" class="btn-atualizar-alerta" onclick="atualizarItemAlerta('${escHtml(i.placa)}')"><i class="ph ph-pencil-simple"></i>${i.nivel === 'sem' ? 'Cadastrar' : 'Atualizar'}</button></div>`;
+    }).join('');
+}
+// "Atualizar" abre a mesma edição da Ficha Técnica (fica registrada no Log_Edicoes_Ficha)
+async function atualizarItemAlerta(placa) {
+    let tipo = alertaAberto; if (!tipo || !window.frota[placa]) return;
+    document.getElementById('modal-alertas').style.display = 'none'; // o pop-up de edição fica por cima
+    FI = placa;
+    await editarFicha(ALERTAS[tipo].secao);
+    alertaAberto = tipo; renderizarAlertas(); renderizarListaAlertas();
+    document.getElementById('modal-alertas').style.display = 'flex';
 }
