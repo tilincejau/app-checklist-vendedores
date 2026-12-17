@@ -583,3 +583,32 @@ button[id^="btn-editar"]:hover { background: #d1fae5 !important; }
 .todos-pneus { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
 .todos-pneus button { border: 1px solid var(--border-color); background: #fff; border-radius: 20px; padding: 6px 10px; font-size: 12px; font-weight: 700; font-family: 'Inter', sans-serif; cursor: pointer; color: #374151; }
 .ultimo-pneu { font-size: 11px; color: var(--text-muted); font-weight: 500; }
+
+/* ---------- cm-v4: Abastecimento e card "seu veículo" com dois atalhos ---------- */
+.card-meu { display: block; cursor: default; box-sizing: border-box; }
+.card-meu:active { transform: none; }
+.card-meu-linha { display: flex; align-items: center; gap: 12px; }
+.card-meu-acoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.card-meu-acoes button { display: flex; align-items: center; justify-content: center; gap: 2px; border: none; border-radius: 12px; padding: 11px 8px; background: var(--primary-color); color: #fff; font-family: 'Inter', sans-serif; font-size: 13px; font-weight: 700; cursor: pointer; }
+.card-meu-acoes button:nth-child(2) { background: #1e40af; }
+.card-meu-acoes button:active { transform: scale(0.97); }
+.subtitulo-modulo { text-align: center; margin: 0 0 14px; font-size: 13px; font-weight: 700; color: var(--text-muted); }
+.ab-info { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 11px 14px; margin-bottom: 12px; font-size: 13px; }
+.ab-info span { color: var(--text-muted); font-weight: 600; } .ab-info span small { font-weight: 500; }
+.ab-info b { color: var(--text-main); text-align: right; }
+.seg.seg-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; }
+.seg.seg-2 label { font-size: 14px; min-height: 48px; }
+.ab-media { text-align: center; }
+.ab-media:not(:empty) { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 12px; padding: 10px; }
+.ab-media span { display: block; font-size: 11px; font-weight: 700; color: #1e40af; text-transform: uppercase; letter-spacing: .3px; }
+.ab-media b { display: block; font-size: 22px; color: #1e3a8a; }
+.ab-media small { display: block; font-size: 11px; color: var(--text-muted); }
+.hist-abast { padding: 8px 0; border-bottom: 1px solid #eee; font-size: 12px; }
+.hist-abast:last-child { border-bottom: none; }
+.hist-abast-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.hist-litros { color: #b30000; white-space: nowrap; }
+.hist-abast-det { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-top: 3px; color: var(--text-muted); }
+.tag-comb { font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 10px; background: #fee2e2; color: #b91c1c; }
+.tag-comb.alc { background: #dcfce7; color: #15803d; }
+.btn-edit-hist { margin-left: auto; border: none; background: #e5e7eb; border-radius: 6px; padding: 3px 7px; font-size: 11px; font-weight: 700; font-family: 'Inter', sans-serif; cursor: pointer; color: #374151; }
+.btn-edit-hist i.ph { margin-right: 2px; }

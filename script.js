@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v3";
+const APP_BUILD = "cm-v4";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -18,6 +18,8 @@ const SUGESTAO_RODIZIO_KM = 10000;
 const VIDA_PNEU_MOTO_KM = { dianteiro: 18000, traseiro: 12000 }; // vida estimada de cada pneu da moto
 const VIDA_PNEU_CARRO_KM = 40000;                      // vida estimada de cada pneu do carro
 const SALTO_KM_MAX = { MOTO: 3000, CARRO: 5000 };      // KM subiu mais que isso desde o último: pede confirmação
+const LIMITE_LITROS = { MOTO: 20, CARRO: 70 };         // abastecimento acima disso: pede confirmação (tanque)
+const COMBUSTIVEIS = [ { v: 'GASOLINA', t: 'Gasolina' }, { v: 'ÁLCOOL', t: 'Álcool' } ];
 const ELETRICO = /\bEV\b|EL[EÉ]TRIC/i;                 // modelo com EV/ELÉTRICO: não tem troca de óleo
 function ehEletrico(v) { return ELETRICO.test(String((v && v.modelo) || '')); }
 
@@ -40,7 +42,8 @@ function gravarTrocaPneuLocal(v, pos, t) { if (v.tipo === 'MOTO') v[pos === 'dia
 
 const CHAVE_USER = 'lince_cm_user', CHAVE_BD = 'lince_cm_bd', CHAVE_VERSAO = 'lince_cm_versao', FILA_LS = 'lince_cm_fila', NOME_IDB = 'lince_cm_app';
 
-window.frota = {}; window.listaMotoristas = []; window.historicoChecklist = []; window.usuarioLogado = "";
+window.frota = {}; window.listaMotoristas = []; window.historicoChecklist = []; window.histAbast = []; window.usuarioLogado = "";
+window.moduloAtual = 'Checklist'; // tela de placas: 'Checklist' ou 'Abastecimento'
 let isSyncing = false;
 
 /* =========================================================
@@ -84,7 +87,7 @@ function situacaoPrazo(kmPrazo, kmAtual, alerta) {
    CACHE LOCAL E FILA OFFLINE (IndexedDB)
    ========================================================= */
 function salvarCacheLocal() {
-    try { localStorage.setItem(CHAVE_BD, JSON.stringify({ sucesso: true, frota: window.frota, motoristas: window.listaMotoristas, historico: window.historicoChecklist, versao_backend: window.versaoServidor || "" })); }
+    try { localStorage.setItem(CHAVE_BD, JSON.stringify({ sucesso: true, frota: window.frota, motoristas: window.listaMotoristas, historico: window.historicoChecklist, hist_abast: window.histAbast, versao_backend: window.versaoServidor || "" })); }
     catch (e) { console.warn("Cache local não salvo:", e); }
 }
 
@@ -220,6 +223,7 @@ async function sincronizarSegundoPlano(manual = false) {
         }
     }
     await carregarFila(); atualizarBotaoSyncManual();
+    if (A && document.getElementById('tela-abastecimento').style.display === 'flex') renderizarHistoricoAbast(); // tira o "aguardando envio"
     if (processouAlgo) {
         if (qtdPendencias() === 0) mostrarToast("<i class='ph ph-check-circle'></i> Tudo enviado!", "#059669");
         else mostrarToast(`<i class='ph ph-warning'></i> Restam ${qtdPendencias()} aguardando rede`, "#dc2626");
@@ -242,6 +246,7 @@ function atualizarVariaveisGlobais(res) {
     window.frota = res.frota || window.frota;
     window.listaMotoristas = res.motoristas || [];
     window.historicoChecklist = res.historico || [];
+    window.histAbast = res.hist_abast || [];
     window.versaoServidor = res.versao_backend || window.versaoServidor || '';
     mostrarVersoes();
     renderizarMeusVeiculos();
@@ -255,7 +260,7 @@ async function recarregarDadosSilenciosamente(forcar = false) {
         if (qtdPendencias() > 0) return; // ainda há checklist a enviar: os dados locais estão mais novos
         if (res.sucesso) {
             try { localStorage.setItem(CHAVE_BD, JSON.stringify(res)); } catch (e) {}
-            if (document.getElementById('tela-checklist').style.display === 'flex') { dadosAguardandoTela = res; return; } // não apaga o formulário aberto
+            if (['tela-checklist', 'tela-abastecimento'].some(id => document.getElementById(id).style.display === 'flex')) { dadosAguardandoTela = res; return; } // não apaga o formulário aberto
             atualizarVariaveisGlobais(res);
         }
     } catch (e) {}
@@ -300,7 +305,7 @@ async function fazerLogin() {
     }
     btn.innerHTML = "<i class='ph ph-sign-in'></i> Entrar"; btn.disabled = false; atualizarStatusConexao();
 }
-function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
+function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist', 'tela-abastecimento'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
 async function sairDaConta() {
     let pend = qtdPendencias();
     if (pend > 0) {
@@ -313,7 +318,13 @@ async function sairDaConta() {
 }
 function voltarParaMenu() { aplicarDadosAguardando(); esconderTodasTelas(); document.getElementById('tela-menu').style.display = 'flex'; renderizarMeusVeiculos(); atualizarBotaoSyncManual(); }
 function voltarParaPlacas() { aplicarDadosAguardando(); esconderTodasTelas(); document.getElementById('tela-placas').style.display = 'flex'; renderizarPlacas(); }
-function abrirListaPlacas() { document.getElementById('busca-placa').value = ''; voltarParaPlacas(); }
+function abrirListaPlacas(modulo) {
+    window.moduloAtual = modulo || 'Checklist';
+    document.getElementById('busca-placa').value = '';
+    document.getElementById('subtitulo-placas').innerHTML = window.moduloAtual === 'Abastecimento' ? '<i class="ph ph-gas-pump"></i> Abastecimento' : '<i class="ph ph-check-square"></i> Checklist';
+    document.getElementById('legenda-placas').style.display = window.moduloAtual === 'Abastecimento' ? 'none' : 'flex';
+    voltarParaPlacas();
+}
 
 /* =========================================================
    SEUS VEÍCULOS (login = código do motorista: "216" -> "216 - Elder")
@@ -327,7 +338,8 @@ function renderizarMeusVeiculos() {
     alvo.innerHTML = meusVeiculos().map(p => {
         let v = window.frota[p], feito = feitoNaSemana(p), oleo = ehEletrico(v) ? { cor: 'verde', txt: 'elétrico, sem troca' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[v.tipo]);
         let ult = v.ultimo && v.ultimo.data ? "Último checklist: " + dataBR(String(v.ultimo.data).slice(0, 10)) : "Nenhum checklist ainda";
-        return `<button type="button" class="card-meu${feito ? ' feito' : ''}" onclick="selecionarPlaca('${escHtml(p)}')"><span class="tile-icone"><i class="ph ${v.tipo === 'MOTO' ? 'ph-motorcycle' : 'ph-car'}"></i></span><span class="card-meu-info"><small>${v.tipo === 'MOTO' ? 'Sua moto' : 'Seu carro'}${feito ? ' · <span style="display:inline;color:#15803d">feito nesta semana ✓</span>' : ''}</small><b>${escHtml(p)}</b><span><i class="dot ${oleo.cor}" style="display:inline-block; margin-right:4px;"></i>Óleo: ${escHtml(oleo.txt)} · ${ult}</span></span><i class="ph ph-caret-right seta"></i></button>`;
+        let eletrico = ehEletrico(v), ab = v.ult_abast && v.ult_abast.data ? ' · abasteceu ' + dataBR(String(v.ult_abast.data).slice(0, 10)) : '';
+        return `<div class="card-meu${feito ? ' feito' : ''}"><div class="card-meu-linha"><span class="tile-icone"><i class="ph ${v.tipo === 'MOTO' ? 'ph-motorcycle' : 'ph-car'}"></i></span><span class="card-meu-info"><small>${v.tipo === 'MOTO' ? 'Sua moto' : 'Seu carro'}${feito ? ' · <span style="display:inline;color:#15803d">checklist da semana ✓</span>' : ''}</small><b>${escHtml(p)}</b><span><i class="dot ${oleo.cor}" style="display:inline-block; margin-right:4px;"></i>Óleo: ${escHtml(oleo.txt)} · ${ult}${ab}</span></span></div><div class="card-meu-acoes"><button type="button" onclick="window.moduloAtual='Checklist'; selecionarPlaca('${escHtml(p)}')"><i class="ph ph-check-square"></i> Checklist</button>${eletrico ? '' : `<button type="button" onclick="window.moduloAtual='Abastecimento'; selecionarPlaca('${escHtml(p)}')"><i class="ph ph-gas-pump"></i> Abastecer</button>`}</div></div>`;
     }).join('');
 }
 
@@ -337,7 +349,8 @@ function renderizarMeusVeiculos() {
 function htmlPlaca(placa) {
     let p = escHtml(placa), v = window.frota[placa] || {}, oleo = ehEletrico(v) ? { cor: 'verde' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[v.tipo] || 300);
     let mot = nomeMotorista(v.motorista) || "Sem motorista";
-    return `<div class="placa-wrap" data-placa="${p}"><button type="button" class="placa-mercosul${placa.length > 7 ? ' placa-longa' : ''}" onclick="selecionarPlaca('${p}')" aria-label="Placa ${p}"><img class="placa-foto" alt="" src="img/placas/${p}.png" data-tentativas="img/${p}.png" onload="this.parentNode.classList.add('com-imagem')" onerror="proximaImgPlaca(this)"><span class="placa-faixa"><span class="placa-pais">BRASIL</span><span class="placa-bandeira"></span></span><span class="placa-corpo"><span class="placa-br">BR</span><span class="placa-num">${p}</span></span></button><div class="placa-check" id="check-${p}" style="display:${feitoNaSemana(placa) ? 'flex' : 'none'}"><i class="ph-fill ph-check-circle" style="color:#10b981;"></i></div><div class="placa-legenda"><i class="dot ${oleo.cor}"></i><span>${escHtml(mot)}</span></div></div>`;
+    let abast = window.moduloAtual === 'Abastecimento';
+    return `<div class="placa-wrap" data-placa="${p}"><button type="button" class="placa-mercosul${placa.length > 7 ? ' placa-longa' : ''}" onclick="selecionarPlaca('${p}')" aria-label="Placa ${p}"><img class="placa-foto" alt="" src="img/placas/${p}.png" data-tentativas="img/${p}.png" onload="this.parentNode.classList.add('com-imagem')" onerror="proximaImgPlaca(this)"><span class="placa-faixa"><span class="placa-pais">BRASIL</span><span class="placa-bandeira"></span></span><span class="placa-corpo"><span class="placa-br">BR</span><span class="placa-num">${p}</span></span></button>${abast ? '' : `<div class="placa-check" id="check-${p}" style="display:${feitoNaSemana(placa) ? 'flex' : 'none'}"><i class="ph-fill ph-check-circle" style="color:#10b981;"></i></div>`}<div class="placa-legenda">${abast ? `<i class="ph ph-gas-pump" style="margin:0; font-size:12px;"></i><span>${escHtml(mot)} · ${v.ult_abast && v.ult_abast.data ? dataBR(String(v.ult_abast.data).slice(0, 10)).slice(0, 5) : 'sem registro'}</span>` : `<i class="dot ${oleo.cor}"></i><span>${escHtml(mot)}</span>`}</div></div>`;
 }
 // Imagem da placa: img/placas/PLACA.png, depois img/PLACA.png; sem imagem, fica a placa desenhada em CSS
 function proximaImgPlaca(img) {
@@ -348,7 +361,7 @@ function proximaImgPlaca(img) {
 function renderizarPlacas() {
     let alvo = document.getElementById('secoes-placas'); if (!alvo) return;
     let busca = (document.getElementById('busca-placa').value || "").trim().toUpperCase().replace(/[^A-Z0-9 ]/g, '');
-    let passa = p => { if (!busca) return true; let v = window.frota[p]; return p.includes(busca.replace(/ /g, '')) || String(v.motorista || "").toUpperCase().includes(busca); };
+    let passa = p => { let v = window.frota[p]; if (window.moduloAtual === 'Abastecimento' && ehEletrico(v)) return false; if (!busca) return true; return p.includes(busca.replace(/ /g, '')) || String(v.motorista || "").toUpperCase().includes(busca); };
     let todas = Object.keys(window.frota).filter(passa).sort();
     let meus = meusVeiculos().filter(passa);
     let secoes = [
@@ -369,6 +382,7 @@ let b64Lateral = "", b64Traseira = "";
 
 async function selecionarPlaca(placa) {
     let v = window.frota[placa]; if (!v) { Swal.fire("Atenção", "Veículo não encontrado!", "warning"); return; }
+    if (window.moduloAtual === 'Abastecimento') { abrirAbastecimento(placa); return; }
     if (feitoNaSemana(placa)) {
         let r = await Swal.fire({ title: 'Atenção!', html: `O checklist da placa <b>${escHtml(placa)}</b> JÁ FOI FEITO nesta semana.<br><br>Deseja preencher um NOVO?`, icon: 'warning', showCancelButton: true, confirmButtonColor: '#1a4d2e', cancelButtonColor: '#d33', confirmButtonText: 'Sim', cancelButtonText: 'Não' });
         if (!r.isConfirmed) return;
@@ -704,4 +718,153 @@ async function enviarChecklist() {
     btn.innerHTML = "<i class='ph ph-paper-plane-tilt'></i> Enviar Checklist"; btn.disabled = false;
     await Swal.fire({ icon: "success", title: "Checklist salvo!", html: (navigator.onLine ? "Enviando para a planilha agora." : "Você está sem internet: ele fica guardado no celular e vai sozinho quando o sinal voltar.") + (alertas.length ? `<br><br><div style="text-align:left; background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:10px; font-size:13px;"><b style="color:#9a3412;">Avise o gestor:</b><br>${alertas.map(escHtml).join('<br>')}</div>` : ""), confirmButtonColor: "#1a4d2e" });
     meusVeiculos().includes(pl.placa) ? voltarParaMenu() : voltarParaPlacas();
+}
+
+/* =========================================================
+   ABASTECIMENTO
+   - data e hora: automáticas (momento em que salva)
+   - KM: não pode ser menor que o último (KM da ficha ou do último abastecimento)
+   - motorista: vem do cadastro (coluna motorista); só escolhe se estiver vazio
+   - média km/L: KM rodados desde o abastecimento anterior ÷ litros deste
+   ========================================================= */
+let A = null, timerRelogioAbast = null;
+function dataHoraLocalISO(d = new Date()) { return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
+function dataHoraBR(iso) { let s = String(iso || ""); return s.length >= 16 ? `${dataBR(s.slice(0, 10))} ${s.slice(11, 16)}` : dataBR(s); }
+function fmtLitros(n) { return Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 2 }); }
+function fmtMedia(n) { return Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); }
+
+function abrirAbastecimento(placa) {
+    let v = window.frota[placa];
+    if (ehEletrico(v)) { Swal.fire("Veículo elétrico", "Este veículo não abastece com combustível.", "info"); return; }
+    let ult = v.ult_abast || {};
+    A = { placa, v, tipo: v.tipo, kmBase: Math.max(numKm(v.km_atual), numKm(ult.km)), kmUltAbast: numKm(ult.km), combustivel: "", alterado: false };
+    document.getElementById('ab-texto-placa').innerText = placa;
+    document.getElementById('ab-texto-modelo').innerText = v.modelo ? "· " + v.modelo : "";
+    montarFormAbastecimento();
+    renderizarHistoricoAbast();
+    esconderTodasTelas(); document.getElementById('tela-abastecimento').style.display = 'flex';
+    clearInterval(timerRelogioAbast);
+    timerRelogioAbast = setInterval(() => { let el = document.getElementById('ab-data-txt'); if (el) el.innerText = dataHoraBR(dataHoraLocalISO()); else clearInterval(timerRelogioAbast); }, 20000);
+}
+
+function montarFormAbastecimento() {
+    let v = A.v, ult = v.ult_abast || {};
+    let motHtml = v.motorista
+        ? `<div class="ab-info"><span>Motorista</span><b>${escHtml(v.motorista)}</b></div>`
+        : `<label class="info-label">Motorista: <span class="obrig">*</span></label><select id="ab-motorista" class="input-campo" onfocus="this.dataset.anterior=this.value" onchange="verificarNovoMotorista(this)"><option value="">Selecione o Motorista...</option>${(window.listaMotoristas || []).map(m => `<option value="${escHtml(m)}">${escHtml(m)}</option>`).join('')}<option value="NOVO" style="font-weight:bold;">➕ OUTRO (Adicionar Novo)</option></select><p class="dica-campo">Sem motorista no cadastro deste veículo.</p>`;
+    document.getElementById('form-abastecimento').innerHTML = `
+    <div class="card">
+        <h3 class="card-titulo"><i class="ph ph-gas-pump"></i> Novo Abastecimento</h3>
+        <div class="ab-info"><span>Data e hora <small>(automático)</small></span><b id="ab-data-txt">${dataHoraBR(dataHoraLocalISO())}</b></div>
+        ${motHtml}
+        <label class="info-label" style="margin-top:6px;">KM Atual (Painel): <span class="obrig">*</span></label>
+        <input type="number" inputmode="numeric" id="ab-km" class="input-campo" placeholder="${A.kmBase ? 'Mínimo ' + fmtKm(A.kmBase) : 'Ex: 45000'}" oninput="A.alterado=true; atualizarPreviaAbast()">
+        <p class="dica-campo">Último KM registrado: <b>${A.kmBase ? fmtKm(A.kmBase) : '—'}</b>${ult.data ? ' · último abastecimento em ' + dataBR(String(ult.data).slice(0, 10)) : ''}</p>
+        <p class="erro-campo" id="ab-km-erro"></p><p class="aviso-campo" id="ab-km-aviso"></p>
+        <label class="info-label">Litros Abastecidos: <span class="obrig">*</span></label>
+        <input type="number" inputmode="decimal" step="0.01" id="ab-litros" class="input-campo" placeholder="${v.tipo === 'MOTO' ? 'Ex: 8,5' : 'Ex: 35'}" oninput="A.alterado=true; atualizarPreviaAbast()">
+        <p class="aviso-campo" id="ab-litros-aviso"></p>
+        <label class="info-label">Combustível: <span class="obrig">*</span>${ult.combustivel ? ` <small style="font-weight:500;">(último: ${escHtml(COMBUSTIVEIS.find(c => c.v === ult.combustivel) ? COMBUSTIVEIS.find(c => c.v === ult.combustivel).t : ult.combustivel)})</small>` : ''}</label>
+        <div class="seg seg-2" id="ab-combustivel">${COMBUSTIVEIS.map(c => `<label data-v="${c.v}"><input type="radio" name="ab-comb" value="${c.v}" onchange="escolherCombustivel(this.value)">${c.v === 'ÁLCOOL' ? '<i class="ph ph-plant" style="margin-right:4px;"></i>' : '<i class="ph ph-drop" style="margin-right:4px;"></i>'}${c.t}</label>`).join('')}</div>
+        <div class="ab-media" id="ab-media"></div>
+        <button class="btn-principal" id="btn-salvar-abast" style="background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%); box-shadow: 0 6px 15px rgba(30, 58, 138, 0.25); margin: 12px 0 0;" onclick="salvarAbastecimento()"><i class="ph ph-floppy-disk"></i> Salvar Abastecimento</button>
+    </div>`;
+    atualizarPreviaAbast();
+}
+function escolherCombustivel(val) {
+    A.combustivel = val; A.alterado = true;
+    document.querySelectorAll('#ab-combustivel label').forEach(l => l.className = l.dataset.v === val ? 'sel v-boas' : '');
+}
+function atualizarPreviaAbast() {
+    let km = numKm(document.getElementById('ab-km').value), lt = numKm(document.getElementById('ab-litros').value);
+    let er = document.getElementById('ab-km-erro'), av = document.getElementById('ab-km-aviso'), avL = document.getElementById('ab-litros-aviso'), md = document.getElementById('ab-media');
+    [er, av, avL].forEach(e => e.style.display = 'none'); document.getElementById('ab-km').classList.remove('invalido');
+    if (km && A.kmBase && km < A.kmBase) { er.innerHTML = `<i class="ph ph-x-circle"></i> Não pode ser menor que o último KM (${fmtKm(A.kmBase)}).`; er.style.display = 'block'; document.getElementById('ab-km').classList.add('invalido'); }
+    else if (km && A.kmBase && km - A.kmBase > SALTO_KM_MAX[A.tipo]) { av.innerHTML = `<i class="ph ph-warning"></i> Subiu ${fmtKm(km - A.kmBase)} km desde o último registro. Confira.`; av.style.display = 'block'; }
+    if (lt > LIMITE_LITROS[A.tipo]) { avL.innerHTML = `<i class="ph ph-warning"></i> Acima de ${LIMITE_LITROS[A.tipo]} L para ${A.tipo === 'MOTO' ? 'uma moto' : 'um carro'}. Confira.`; avL.style.display = 'block'; }
+    if (km && lt && A.kmUltAbast && km > A.kmUltAbast) md.innerHTML = `<span>Média deste abastecimento</span><b>${fmtMedia((km - A.kmUltAbast) / lt)} km/L</b><small>${fmtKm(km - A.kmUltAbast)} km desde o último abastecimento</small>`;
+    else md.innerHTML = A.kmUltAbast ? '' : `<small>A média km/L aparece a partir do 2º abastecimento registrado.</small>`;
+}
+
+async function salvarAbastecimento() {
+    if (!A) return;
+    let mot = A.v.motorista || (document.getElementById('ab-motorista') || {}).value || "";
+    let km = numKm(document.getElementById('ab-km').value), litros = numKm(document.getElementById('ab-litros').value);
+    if (!mot || mot === 'NOVO') return falhar("Selecione o <b>motorista</b>.", 'ab-motorista');
+    if (!km) return falhar("Informe o <b>KM atual</b> do painel.", 'ab-km');
+    if (A.kmBase && km < A.kmBase) return falhar(`O KM não pode ser menor que o último registrado (<b>${fmtKm(A.kmBase)}</b>).<br><br><small>Se o último está errado, fale com o gestor da frota.</small>`, 'ab-km');
+    if (!litros || litros <= 0) return falhar("Informe os <b>litros abastecidos</b>.", 'ab-litros');
+    if (!A.combustivel) return falhar("Escolha o <b>combustível</b>: gasolina ou álcool.", 'ab-combustivel');
+    let avisos = [];
+    if (A.kmBase && km - A.kmBase > SALTO_KM_MAX[A.tipo]) avisos.push(`O KM subiu <b>${fmtKm(km - A.kmBase)} km</b> desde o último registro.`);
+    if (litros > LIMITE_LITROS[A.tipo]) avisos.push(`<b>${fmtLitros(litros)} L</b> é mais do que cabe no tanque de ${A.tipo === 'MOTO' ? 'uma moto' : 'um carro'}.`);
+    if (A.kmUltAbast && km === A.kmUltAbast) avisos.push(`Já existe um abastecimento com o KM <b>${fmtKm(km)}</b>. Não é repetido?`);
+    let media = A.kmUltAbast && km > A.kmUltAbast ? (km - A.kmUltAbast) / litros : null;
+    let r = await Swal.fire({ title: 'Confirme o abastecimento', icon: avisos.length ? 'warning' : 'question', confirmButtonText: 'Confirmar', cancelButtonText: 'Corrigir', showCancelButton: true, confirmButtonColor: '#1a4d2e', reverseButtons: true,
+        html: `<div class="modal-body" style="text-align:left;">${avisos.length ? `<div style="background:#fff7ed; border:1px solid #fed7aa; border-radius:10px; padding:8px 10px; font-size:13px; margin-bottom:10px;">${avisos.join('<br>')}</div>` : ''}<p><b>Placa:</b> ${escHtml(A.placa)}</p><p><b>Data:</b> ${dataHoraBR(dataHoraLocalISO())}</p><p><b>KM:</b> ${fmtKm(km)}</p><p><b>Litros:</b> ${fmtLitros(litros)} L</p><p><b>Combustível:</b> ${COMBUSTIVEIS.find(c => c.v === A.combustivel).t}</p><p><b>Motorista:</b> ${escHtml(mot)}</p>${media ? `<p><b>Média:</b> ${fmtMedia(media)} km/L</p>` : ''}</div>` });
+    if (!r.isConfirmed) return;
+
+    let btn = document.getElementById('btn-salvar-abast'); btn.disabled = true; btn.innerHTML = "<i class='ph ph-spinner ph-spin'></i> Salvando...";
+    let data = dataHoraLocalISO();
+    let pl = { acao: "salvar_abastecimento", tipo: A.tipo, placa: A.placa, data, km, litros, combustivel: A.combustivel, motorista: mot };
+    if (!(await adicionarNaFila(pl))) { btn.disabled = false; btn.innerHTML = "<i class='ph ph-floppy-disk'></i> Salvar Abastecimento"; return; }
+
+    let v = window.frota[A.placa];
+    v.km_atual = Math.max(km, numKm(v.km_atual));
+    v.ult_abast = { km, data, combustivel: A.combustivel };
+    if (!v.motorista) v.motorista = mot;
+    window.histAbast.unshift({ data, placa: A.placa, combustivel: A.combustivel, km, litros, media: media ? Math.round(media * 100) / 100 : null, motorista: mot, usuario: window.usuarioLogado, id_transacao: pl.id_transacao });
+    window.histAbast = window.histAbast.slice(0, 200);
+    salvarCacheLocal();
+    Swal.fire({ icon: "success", title: "Abastecimento salvo!", html: (media ? `Média: <b>${fmtMedia(media)} km/L</b><br><br>` : '') + (navigator.onLine ? "Enviando para a planilha agora." : "Sem internet: fica guardado no celular e vai sozinho quando o sinal voltar."), confirmButtonColor: "#1a4d2e" });
+    abrirAbastecimento(A.placa); // limpa o formulário com o novo "último KM"
+}
+
+async function sairDoAbastecimento(destino) {
+    if (A && A.alterado) {
+        let r = await Swal.fire({ icon: 'question', title: 'Sair sem salvar?', text: 'O abastecimento digitado será perdido.', showCancelButton: true, confirmButtonText: 'Sair', cancelButtonText: 'Continuar', confirmButtonColor: '#dc2626' });
+        if (!r.isConfirmed) return;
+    }
+    A = null; clearInterval(timerRelogioAbast); destino();
+}
+
+function itemHistAbast(i, mostrarPlaca) {
+    let pend = window.filaCache.some(f => f.id_transacao === i.id_transacao && f.acao === 'salvar_abastecimento');
+    let podeEditar = i.id_transacao && String(i.usuario).toLowerCase() === String(window.usuarioLogado).toLowerCase();
+    let comb = COMBUSTIVEIS.find(c => c.v === i.combustivel);
+    return `<div class="hist-abast"><div class="hist-abast-top"><span><i class="ph ph-calendar-blank"></i> ${dataHoraBR(i.data)}${mostrarPlaca ? ` · <b>${escHtml(i.placa)}</b>` : ''}</span><b class="hist-litros">${fmtLitros(i.litros)} L</b></div>` +
+        `<div class="hist-abast-det"><span class="tag-comb ${i.combustivel === 'ÁLCOOL' ? 'alc' : ''}">${comb ? comb.t : escHtml(i.combustivel || '—')}</span> KM ${fmtKm(i.km)}${i.media ? ` · <b>${fmtMedia(i.media)} km/L</b>` : ''}${pend ? ' · <span style="color:#d97706;">aguardando envio</span>' : ''}` +
+        `${podeEditar ? `<button type="button" class="btn-edit-hist" onclick="editarAbastecimento('${escHtml(i.id_transacao)}')"><i class="ph ph-pencil-simple"></i> Editar</button>` : ''}</div></div>`;
+}
+function renderizarHistoricoAbast() {
+    let vazio = "<p style='color:#666; font-size:12px; margin:0;'>Nenhum registro encontrado.</p>";
+    let doVeic = A ? window.histAbast.filter(h => h.placa === A.placa).slice(0, 10) : [];
+    document.getElementById('ab-hist-veiculo').innerHTML = doVeic.length ? doVeic.map(i => itemHistAbast(i, false)).join('') : vazio;
+    document.getElementById('ab-hist-veic-qtd').innerText = doVeic.length ? `(últimos ${doVeic.length})` : '';
+    let frota = window.histAbast.slice(0, 24);
+    document.getElementById('ab-hist-frota').innerHTML = frota.length ? frota.map(i => itemHistAbast(i, true)).join('') : vazio;
+}
+
+// Corrigir KM e litros de um lançamento seu (igual ao app de caminhões)
+async function editarAbastecimento(id) {
+    let i = window.histAbast.find(h => h.id_transacao === id); if (!i) return;
+    let daPlaca = window.histAbast.filter(h => h.placa === i.placa).reverse(); // mais antigo primeiro (o histórico vem do mais novo)
+    let anteriores = daPlaca.slice(0, daPlaca.indexOf(i));
+    let kmMin = anteriores.length ? Math.max(...anteriores.map(h => numKm(h.km))) : 0;
+    let r = await Swal.fire({ title: `Editar (${escHtml(i.placa)})`, confirmButtonText: 'Salvar edição', cancelButtonText: 'Cancelar', showCancelButton: true, confirmButtonColor: '#1e40af', focusConfirm: false,
+        html: `<p style="font-size:12px; color:#6b7280; margin:0 0 6px;">${dataHoraBR(i.data)}</p><label class="swal-campo-label">KM</label><input id="sw-km" type="number" inputmode="numeric" class="swal2-input swal-campo" value="${numKm(i.km)}"><label class="swal-campo-label">Litros</label><input id="sw-lt" type="number" inputmode="decimal" step="0.01" class="swal2-input swal-campo" value="${numKm(i.litros)}">`,
+        preConfirm: () => {
+            let km = numKm(document.getElementById('sw-km').value), lt = numKm(document.getElementById('sw-lt').value);
+            if (!km || !lt) { Swal.showValidationMessage('Preencha KM e litros.'); return false; }
+            if (kmMin && km < kmMin) { Swal.showValidationMessage(`KM menor que o do abastecimento anterior (${fmtKm(kmMin)}).`); return false; }
+            return { km, lt };
+        } });
+    if (!r.isConfirmed) return;
+    if (!(await adicionarNaFila({ acao: "editar_abastecimento", id_transacao: id, km: r.value.km, litros: r.value.lt }))) return;
+    // vai na fila com o ID do lançamento original: é por ele que o servidor acha a linha
+    i.km = r.value.km; i.litros = r.value.lt;
+    // recalcula a média deste e do próximo abastecimento da placa (o próximo depende deste KM)
+    daPlaca.forEach((h, k) => { if (k === 0) return; let antKm = numKm(daPlaca[k - 1].km); if (h === i || daPlaca[k - 1] === i) h.media = antKm && h.km > antKm ? Math.round((h.km - antKm) / h.litros * 100) / 100 : null; });
+    salvarCacheLocal(); renderizarHistoricoAbast();
+    mostrarToast("<i class='ph ph-check-circle'></i> Edição salva", "#059669");
 }

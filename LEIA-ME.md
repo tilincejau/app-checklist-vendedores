@@ -8,7 +8,7 @@ Nesta etapa: **Checklist** (liberado para todos os usuários da aba Usuarios).
 
 ## 1. Backend (Apps Script)
 1. Abra a planilha **Base_dados_logística_carros_e_motos** › Extensões › Apps Script.
-2. Crie dois arquivos e cole: `apps-script/Codigo.gs` e `apps-script/PdfChecklist.gs`.
+2. Crie três arquivos e cole: `apps-script/Codigo.gs`, `apps-script/PdfChecklist.gs` e `apps-script/Abastecimento.gs`.
    (Se o script NÃO for criado pela própria planilha, preencha `SPREADSHEET_ID` no topo do Codigo.gs.)
 3. Implantar › Nova implantação › **App da Web** · Executar como: **Eu** · Quem pode acessar: **Qualquer pessoa**.
 4. Autorize (Planilhas + Drive) e copie a URL que termina em `/exec`.
@@ -18,7 +18,7 @@ Atualizações depois: Implantar › Gerenciar implantações › lápis › Ver
 ## 2. Frontend
 1. No topo do `script.js`, cole a URL em `API_URL`.
 2. Suba `index.html`, `script.js`, `style.css`, `sw.js`, `manifest.json` num repositório/pasta própria.
-3. Copie a pasta **img/** do app de caminhões (logo.png, icon.svg, icon-192.png, icon-512.png, apple-touch-icon.png). Imagens das placas: `img/placas/PLACA.png` ou `img/PLACA.png` (nome em MAIÚSCULAS, igual na planilha, extensão `.png` minúscula). Sem imagem, aparece a placa desenhada.
+3. A pasta **img/** do zip traz o ícone deste app (icon.svg, icon-192.png, icon-512.png, apple-touch-icon.png). O `logo.png` continua vindo da pasta do app de caminhões. Imagens das placas: `img/placas/PLACA.png` ou `img/PLACA.png` (nome em MAIÚSCULAS, igual na planilha, extensão `.png` minúscula). Sem imagem, aparece a placa desenhada.
 
 ## 3. Se os dois apps ficarem no MESMO site (ex.: usuario.github.io/caminhoes e /carros)
 O `sw.js` do app de caminhões apaga todo cache que não for o dele. Troque, no sw.js de caminhões, a linha do `activate`:
@@ -43,6 +43,7 @@ ks.filter(k => k.startsWith('lince-app-') && k !== CACHE)
 | `motorista` | Só se a célula estiver vazia. |
 | `foto_lateral`, `foto_traseira`, `mes_foto` | 1x por mês. |
 | `pasta_checklist`, `pasta_fotos` | Se a moto/carro não tiver pasta, cria `Checklists_PLACA` / `Fotos_PLACA` ao lado das que já existem e grava o link. |
+| Registro_Abastecimento | 1 linha por abastecimento (criada sozinha): data, placa, combustível, KM, litros, KM rodados e média km/L. Abastecer também sobe o `km_atual`. |
 | Checklist_Respostas_Motos / _Carros | 1 linha por checklist (cabeçalho criado sozinho). Reenvio do mesmo checklist não duplica. |
 
 PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 1 página, com as fotos do mês quando enviadas.
@@ -52,8 +53,9 @@ PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 
 - `SUGESTAO_OLEO_KM` moto 1.000 / carro 10.000 — botão "KM atual + X". **Confira o intervalo real das motos.**
 - `VIDA_PNEU_MOTO_KM` dianteiro 18.000 / traseiro 12.000 — base da barra de vida e da sugestão (<15% Novo, <85% Boas, senão Careca).
 - `VIDA_PNEU_CARRO_KM` 40.000 — mesma regra, para cada um dos 4 pneus do carro (só depois que a troca do pneu for registrada).
+- `LIMITE_LITROS` moto 20 / carro 70 — acima disso o abastecimento pede confirmação.
 - `SALTO_KM_MAX` moto 3.000 / carro 5.000 — pede confirmação se o KM subir mais que isso.
 - Veículo com "EV" ou "ELÉTRICO" no modelo não tem bloco de óleo.
 
 ## Ao atualizar o Apps Script
-Cole de novo **os dois** arquivos (Codigo.gs e PdfChecklist.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v3).
+Cole de novo **os três** arquivos (Codigo.gs, PdfChecklist.gs e Abastecimento.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v4).
