@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v10";
+const APP_BUILD = "cm-v11";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -880,7 +880,7 @@ const NOMES_MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', '
 let mesGestor = '', filtroGestor = 'todos', buscaGestor = '';
 
 function podeVerPainel() { let s = lerSessao(); return !!s && PERFIS_PAINEL.includes(String(s.perfil || '').trim().toUpperCase()); }
-function atualizarTileGestor() { ['tile-gestor', 'tile-ficha'].forEach(id => { let t = document.getElementById(id); if (t) t.style.display = podeVerPainel() ? 'flex' : 'none'; }); }
+function atualizarTileGestor() { ['tile-gestor', 'tile-ficha', 'tile-docs'].forEach(id => { let t = document.getElementById(id); if (t) t.style.display = podeVerPainel() ? 'flex' : 'none'; }); }
 function nomeMes(k) { let [a, m] = k.split('-'); return `${NOMES_MES[+m - 1]}/${a}`; }
 function mesAnteriorDe(k) { let [a, m] = k.split('-').map(Number); m--; if (!m) { m = 12; a--; } return `${a}-${String(m).padStart(2, '0')}`; }
 const fmtKmL = v => v ? v.toFixed(2).replace('.', ',') : '—';
@@ -1306,7 +1306,7 @@ function itensDocumentos() {
 }
 function piorDoc(p) { let s = Object.keys(DOC_SUBS).map(sub => statusDoc(p, sub).nivel); return s.includes('vencido') ? 'vencido' : s.includes('alerta') ? 'alerta' : s.includes('sem') ? 'sem' : 'ok'; }
 
-function abrirDocumentos() { esconderTodasTelas(); document.getElementById('tela-documentos').style.display = 'flex'; renderizarDocumentos(); window.scrollTo(0, 0); }
+function abrirDocumentos() { if (!podeVerPainel()) return; esconderTodasTelas(); document.getElementById('tela-documentos').style.display = 'flex'; renderizarDocumentos(); window.scrollTo(0, 0); }
 function filtrarDocs(f) { filtroDocs = f; renderizarDocumentos(); }
 function buscarDocs(v) { buscaDocs = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); document.querySelectorAll('#lista-docs .card-doc').forEach(el => { el.style.display = !buscaDocs || el.dataset.placa.includes(buscaDocs) ? '' : 'none'; }); }
 function renderizarDocumentos() {

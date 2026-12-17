@@ -48,7 +48,7 @@
             <button class="tile-menu" onclick="abrirListaPlacas('Checklist')"><span class="tile-icone"><i class="ph ph-check-square"></i></span><b>Checklist</b><small>Inspeção semanal</small></button>
             <button class="tile-menu" onclick="abrirListaPlacas('Abastecimento')"><span class="tile-icone"><i class="ph ph-gas-pump"></i></span><b>Abastecimento</b><small>Gasolina e álcool</small></button>
             <button class="tile-menu" type="button" id="tile-ficha" onclick="abrirListaPlacas('Ficha')" style="display:none;"><span class="tile-icone"><i class="ph ph-file-text"></i></span><b>Ficha Técnica</b><small>Óleo, relação, pneus</small></button>
-            <button class="tile-menu" type="button" onclick="abrirDocumentos()"><span class="tile-icone"><i class="ph ph-identification-card"></i></span><b>Licenc. e IPVA</b><small>Vencimentos</small></button>
+            <button class="tile-menu" type="button" id="tile-docs" onclick="abrirDocumentos()" style="display:none;"><span class="tile-icone"><i class="ph ph-identification-card"></i></span><b>Licenc. e IPVA</b><small>Vencimentos</small></button>
             <button class="tile-menu tile-largo" id="tile-gestor" onclick="abrirPainelGestor()" style="display:none;"><span class="tile-icone" style="background:#eff6ff; color:#1e40af;"><i class="ph ph-chart-line-up"></i></span><span><b>Painel do Gestor</b><small>Consumo km/L, gasolina e álcool, checklists da semana</small></span></button>
         </div>
         <button class="btn-secundario" style="margin-bottom: 10px; border: 1.5px dashed var(--primary-color); color: var(--primary-color); background: transparent;" onclick="forcarSincronizacaoManual()" id="btn-sync-manual"><i class="ph ph-arrows-clockwise"></i> Sincronizar Dados</button>
@@ -144,6 +144,6 @@
     </div>
     <input type="file" id="foto-camera-fallback" accept="image/*" capture="environment" style="display:none;" onchange="processarFoto(this, fotoAlvoCamera)">
 
-    <script src="script.js?v=11"></script>
+    <script src="script.js?v=12"></script>
 </body>
 </html>
