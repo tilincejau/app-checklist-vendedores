@@ -1,5 +1,8 @@
 # Lince Carros e Motos — instalação
 
+- Planilha (ID): `10OrOSGsNfYEUNjakjqBUx1bcyM-Nm134TGgrOGt5hCA`
+- Apps Script (URL): https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec
+
 App separado do de caminhões, mesmo layout e mesmo esquema (login, fila offline, PDF no Drive).
 Nesta etapa: **Checklist** (liberado para todos os usuários da aba Usuarios).
 

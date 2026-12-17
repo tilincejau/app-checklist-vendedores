@@ -286,7 +286,11 @@ async function fazerLogin() {
             } else { msg.innerHTML = "<i class='ph ph-x-circle'></i> Erro: " + escHtml(r2.erro); msg.style.display = 'block'; }
             sincronizarSegundoPlano(false);
         } else { msg.innerHTML = "<i class='ph ph-x-circle'></i> " + escHtml(r1.erro || "Usuário ou senha incorretos!"); msg.style.display = 'block'; }
-    } catch (e) { msg.innerHTML = "<i class='ph ph-wifi-x'></i> Erro de comunicação."; msg.style.display = 'block'; console.error(e); }
+    } catch (e) {
+        // SyntaxError = o Google respondeu uma página (login/permissão) em vez dos dados: implantação sem acesso "Qualquer pessoa"
+        msg.innerHTML = e instanceof SyntaxError ? "<i class='ph ph-lock'></i> O servidor recusou o acesso. Confira se a implantação do Apps Script está como <b>Qualquer pessoa</b>." : "<i class='ph ph-wifi-x'></i> Erro de comunicação.";
+        msg.style.display = 'block'; console.error(e);
+    }
     btn.innerHTML = "<i class='ph ph-sign-in'></i> Entrar"; btn.disabled = false; atualizarStatusConexao();
 }
 function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
