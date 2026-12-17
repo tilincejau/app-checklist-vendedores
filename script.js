@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v1";
+const APP_BUILD = "cm-v2";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -16,6 +16,7 @@ const ALERTA_RODIZIO_KM = 1000;                        // amarelo quando faltar 
 const SUGESTAO_OLEO_KM = { MOTO: 1000, CARRO: 10000 }; // botão "KM atual + X" ao digitar a próxima troca
 const SUGESTAO_RODIZIO_KM = 10000;
 const VIDA_PNEU_MOTO_KM = { dianteiro: 18000, traseiro: 12000 }; // vida estimada de cada pneu da moto
+const VIDA_PNEU_CARRO_KM = 40000;                      // vida estimada de cada pneu do carro
 const SALTO_KM_MAX = { MOTO: 3000, CARRO: 5000 };      // KM subiu mais que isso desde o último: pede confirmação
 const ELETRICO = /\bEV\b|EL[EÉ]TRIC/i;                 // modelo com EV/ELÉTRICO: não tem troca de óleo
 function ehEletrico(v) { return ELETRICO.test(String((v && v.modelo) || '')); }
@@ -29,7 +30,13 @@ const ESTADOS_PNEU = [
     { v: "USADO - BOAS CONDIÇÕES", t: "Usado em boas condições", c: "v-boas" },
     { v: "USADO - MÁS CONDIÇÕES (CARECA)", t: "Usado em más condições (careca)", c: "v-mas" }
 ];
-const PNEUS_CARRO = [ { id: "dm", n: "Dianteiro Motorista" }, { id: "dp", n: "Dianteiro Passageiro" }, { id: "tm", n: "Traseiro Motorista" }, { id: "tp", n: "Traseiro Passageiro" } ];
+const PNEUS_CARRO = [ { id: "dm", n: "Pneu Dianteiro Motorista" }, { id: "dp", n: "Pneu Dianteiro Passageiro" }, { id: "tm", n: "Pneu Traseiro Motorista" }, { id: "tp", n: "Pneu Traseiro Passageiro" } ];
+const PNEUS_MOTO = [ { id: "dianteiro", n: "Pneu Dianteiro" }, { id: "traseiro", n: "Pneu Traseiro" } ];
+function posicoesPneu(tipo) { return (tipo || F.tipo) === 'MOTO' ? PNEUS_MOTO : PNEUS_CARRO; }
+function vidaEstimadaPneu(pos) { return F.tipo === 'MOTO' ? VIDA_PNEU_MOTO_KM[pos] : VIDA_PNEU_CARRO_KM; }
+// Onde está a última troca de cada pneu: moto em pneu_d / pneu_t; carro em pneus_troca.dm, .dp, .tm, .tp
+function baseTrocaPneu(v, pos) { return (v.tipo === 'MOTO' ? v[pos === 'dianteiro' ? 'pneu_d' : 'pneu_t'] : (v.pneus_troca || {})[pos]) || {}; }
+function gravarTrocaPneuLocal(v, pos, t) { if (v.tipo === 'MOTO') v[pos === 'dianteiro' ? 'pneu_d' : 'pneu_t'] = t; else { v.pneus_troca = v.pneus_troca || {}; v.pneus_troca[pos] = t; } }
 
 const CHAVE_USER = 'lince_cm_user', CHAVE_BD = 'lince_cm_bd', CHAVE_VERSAO = 'lince_cm_versao', FILA_LS = 'lince_cm_fila', NOME_IDB = 'lince_cm_app';
 
@@ -370,8 +377,7 @@ async function selecionarPlaca(placa) {
           oleo: { base: numKm(v.km_oleo), escolha: "", km: "", aberto: false },
           rodizio: { base: numKm(v.km_rodizio), escolha: "", km: "", aberto: false },
           pneus: {} };
-    if (F.tipo === 'MOTO') ['dianteiro', 'traseiro'].forEach(pos => { let b = v[pos === 'dianteiro' ? 'pneu_d' : 'pneu_t'] || {}; F.pneus[pos] = { baseKm: numKm(b.km), baseData: b.data || "", estado: null, tocado: false, troca: true, trocaKm: "", trocaData: hojeISO() }; });
-    else PNEUS_CARRO.forEach(p => F.pneus[p.id] = { estado: "" });
+    posicoesPneu().forEach(p => { let b = baseTrocaPneu(v, p.id); F.pneus[p.id] = { baseKm: numKm(b.km), baseData: b.data || "", estado: null, tocado: false, troca: true, trocaKm: "", trocaData: hojeISO() }; });
     b64Lateral = ""; b64Traseira = "";
 
     document.getElementById('texto-placa').innerText = placa;
@@ -398,9 +404,7 @@ function montarFormulario() {
     let itensHtml = `<label class="linha-check"><input type="checkbox" name="chk-itens" value="${it.ok}" onchange="marcarItem(this)"> ${it.ok}</label>` +
         it.lista.map(x => `<label class="linha-check"><input type="checkbox" name="chk-itens" value="${x}" onchange="marcarItem(this)"> ${x}</label>`).join('') +
         `<label class="linha-check"><input type="checkbox" name="chk-itens" value="OUTRO" onchange="marcarItem(this)"> Outro...</label><input type="text" id="chk-itens-outro" class="input-campo" placeholder="Descreva o item..." style="display:none; margin-top:5px;">`;
-    let pneusHtml = F.tipo === 'MOTO'
-        ? `<div id="pneu-dianteiro"></div><div id="pneu-traseiro"></div>`
-        : `<div class="todos-pneus">Marcar todos: ${ESTADOS_PNEU.map((e, i) => `<button type="button" onclick="marcarTodosPneus(${i})">${['Novos', 'Boas', 'Careca'][i]}</button>`).join('')}</div>${PNEUS_CARRO.map(p => `<div id="pneu-${p.id}"></div>`).join('')}`;
+    let pneusHtml = (F.tipo === 'CARRO' ? `<div class="todos-pneus">Marcar todos: ${ESTADOS_PNEU.map((e, i) => `<button type="button" onclick="marcarTodosPneus(${i})">${['Novos', 'Boas', 'Careca'][i]}</button>`).join('')}</div>` : '') + posicoesPneu().map(p => `<div id="pneu-${p.id}"></div>`).join('');
     let fotoBloco = (id, rotulo) => `<label class="info-label" style="font-size:12px; margin-top:10px;">Foto ${rotulo}: <span class="obrig">*</span></label><div class="foto-acoes"><button type="button" class="btn-foto" onclick="abrirCamera('${id}')"><i class="ph ph-camera"></i> Tirar Foto</button><button type="button" class="btn-foto sec" onclick="document.getElementById('${id}-input').click()"><i class="ph ph-image"></i> Galeria</button></div><input type="file" id="${id}-input" accept="image/*" style="display:none;" onchange="processarFoto(this, '${id}')"><img id="${id}" class="foto-preview">`;
 
     document.getElementById('form-checklist').innerHTML = `
@@ -443,8 +447,8 @@ function montarFormulario() {
 function renderizarDinamicos() {
     if (!F) return;
     renderPrazo('oleo');
-    if (F.tipo === 'CARRO') { renderPrazo('rodizio'); PNEUS_CARRO.forEach(p => renderPneuCarro(p.id, p.n)); }
-    else { renderPneuMoto('dianteiro'); renderPneuMoto('traseiro'); }
+    if (F.tipo === 'CARRO') renderPrazo('rodizio');
+    posicoesPneu().forEach(p => renderPneu(p.id));
 }
 
 /* ---------- KM atual ---------- */
@@ -541,33 +545,31 @@ function validarCampoPrazo(key) {
 function segHtml(nomeGrupo, atual, onchange) {
     return `<div class="seg">${ESTADOS_PNEU.map(e => `<label class="${atual === e.v ? 'sel ' + e.c : ''}"><input type="radio" name="${nomeGrupo}" value="${e.v}"${atual === e.v ? ' checked' : ''} onchange="${onchange}">${e.t}</label>`).join('')}</div>`;
 }
-function vidaPneuMoto(pos) {
+// Vida do pneu: km rodados desde a última troca ÷ vida estimada
+function vidaPneu(pos) {
     let P = F.pneus[pos], k = kmReferencia();
     if (!P.baseKm || k < P.baseKm) return null;
-    let rodado = k - P.baseKm, pct = Math.round(rodado / VIDA_PNEU_MOTO_KM[pos] * 100);
+    let rodado = k - P.baseKm, pct = Math.round(rodado / vidaEstimadaPneu(pos) * 100);
     let sug = pct < 15 ? ESTADOS_PNEU[0].v : (pct < 85 ? ESTADOS_PNEU[1].v : ESTADOS_PNEU[2].v);
     return { rodado, pct, sug };
 }
-function renderPneuMoto(pos) {
-    let alvo = document.getElementById('pneu-' + pos), P = F.pneus[pos], vida = vidaPneuMoto(pos), k = kmReferencia();
+// Marcou NOVO mas a planilha diz que o pneu já rodou bastante (ou não tem dado): pergunta se trocou
+function pedeTrocaPneu(pos) { let P = F.pneus[pos], vida = vidaPneu(pos); return P.estado === ESTADOS_PNEU[0].v && (!vida || vida.rodado > 1000); }
+function renderPneu(pos) {
+    let alvo = document.getElementById('pneu-' + pos); if (!alvo) return;
+    let P = F.pneus[pos], vida = vidaPneu(pos), k = kmReferencia(), lista = posicoesPneu(), i = lista.findIndex(x => x.id === pos);
     if (!P.tocado) P.estado = vida ? vida.sug : null; // sugestão automática até o usuário escolher
+    let ult = F.v.ultimo && F.v.ultimo.pneus && F.v.ultimo.pneus[i] ? `Último checklist: ${escHtml(F.v.ultimo.pneus[i])}` : "";
     let info, barra = "";
     if (vida) {
         let cor = vida.pct >= 85 ? 'var(--sem-verm)' : (vida.pct >= 60 ? 'var(--sem-amar)' : 'var(--sem-verde)');
         info = `Trocado ${P.baseData ? 'em ' + dataBR(P.baseData) + ' ' : ''}com ${fmtKm(P.baseKm)} km · rodou <b>${fmtKm(vida.rodado)} km</b>`;
-        barra = `<div class="barra-vida"><span style="width:${Math.min(vida.pct, 100)}%; background:${cor};"></span></div><div class="pneu-info" style="margin:0;">${vida.pct}% da vida estimada (${fmtKm(VIDA_PNEU_MOTO_KM[pos])} km)</div><p class="sugestao"><i class="ph ph-lightbulb"></i> Sugestão: ${ESTADOS_PNEU.find(e => e.v === vida.sug).t}${P.tocado ? '' : ' (já marcada — mude se não for)'}</p>`;
-    } else info = P.baseKm ? `KM da última troca (${fmtKm(P.baseKm)}) é maior que o KM atual — confira a planilha.` : `Sem KM da última troca na planilha. Escolha o estado abaixo.`;
-    // Marcou NOVO mas a planilha diz que o pneu já rodou bastante (ou não tem dado): pergunta se trocou
-    let pedeTroca = P.estado === ESTADOS_PNEU[0].v && (!vida || vida.rodado > 1000);
-    let troca = pedeTroca ? `<div class="troca-pneu"><label class="linha-check" style="margin-bottom:${P.troca ? 8 : 0}px;"><input type="checkbox" ${P.troca ? 'checked' : ''} onchange="F.pneus.${pos}.troca=this.checked; renderPneuMoto('${pos}')"> Foi trocado — atualizar a data e o KM da troca na planilha</label>${P.troca ? `<div class="duas"><div><label class="info-label" style="font-size:11px;">KM da troca</label><input type="number" inputmode="numeric" class="input-campo" id="troca-km-${pos}" value="${escHtml(P.trocaKm || (k || ''))}" oninput="F.pneus.${pos}.trocaKm=this.value"></div><div><label class="info-label" style="font-size:11px;">Data da troca</label><input type="date" class="input-campo" id="troca-data-${pos}" value="${escHtml(P.trocaData)}" max="${hojeISO()}" oninput="F.pneus.${pos}.trocaData=this.value"></div></div>` : ''}</div>` : '';
-    alvo.innerHTML = `<div class="bloco-pneu"><div class="bloco-pneu-tit"><b>Pneu ${pos === 'dianteiro' ? 'Dianteiro' : 'Traseiro'} <span class="obrig">*</span></b></div><div class="pneu-info">${info}</div>${barra}${segHtml('pneu-' + pos, P.estado, `F.pneus.${pos}.estado=this.value; F.pneus.${pos}.tocado=true; renderPneuMoto('${pos}')`)}${troca}</div>`;
+        barra = `<div class="barra-vida"><span style="width:${Math.min(vida.pct, 100)}%; background:${cor};"></span></div><div class="pneu-info" style="margin:0;">${vida.pct}% da vida estimada (${fmtKm(vidaEstimadaPneu(pos))} km)</div><p class="sugestao"><i class="ph ph-lightbulb"></i> Sugestão: ${ESTADOS_PNEU.find(e => e.v === vida.sug).t}${P.tocado ? '' : ' (já marcada — mude se não for)'}</p>`;
+    } else info = P.baseKm ? `KM da última troca (${fmtKm(P.baseKm)}) é maior que o KM atual — confira a planilha.` : `Ainda sem KM da última troca na planilha. Escolha o estado abaixo.`;
+    let troca = pedeTrocaPneu(pos) ? `<div class="troca-pneu"><label class="linha-check" style="margin-bottom:${P.troca ? 8 : 0}px;"><input type="checkbox" ${P.troca ? 'checked' : ''} onchange="F.pneus.${pos}.troca=this.checked; renderPneu('${pos}')"> Foi trocado — gravar a data e o KM da troca na planilha${vida ? '' : ' (ajuste se foi antes)'}</label>${P.troca ? `<div class="duas"><div><label class="info-label" style="font-size:11px;">KM da troca</label><input type="number" inputmode="numeric" class="input-campo" id="troca-km-${pos}" value="${escHtml(P.trocaKm || (k || ''))}" oninput="F.pneus.${pos}.trocaKm=this.value"></div><div><label class="info-label" style="font-size:11px;">Data da troca</label><input type="date" class="input-campo" id="troca-data-${pos}" value="${escHtml(P.trocaData)}" max="${hojeISO()}" oninput="F.pneus.${pos}.trocaData=this.value"></div></div>` : ''}</div>` : '';
+    alvo.innerHTML = `<div class="bloco-pneu"><div class="bloco-pneu-tit"><b>${lista[i].n} <span class="obrig">*</span></b><small class="ultimo-pneu">${ult}</small></div><div class="pneu-info">${info}</div>${barra}${segHtml('pneu-' + pos, P.estado, `F.pneus.${pos}.estado=this.value; F.pneus.${pos}.tocado=true; renderPneu('${pos}')`)}${troca}</div>`;
 }
-function renderPneuCarro(id, nome) {
-    let alvo = document.getElementById('pneu-' + id), P = F.pneus[id], i = PNEUS_CARRO.findIndex(p => p.id === id);
-    let ult = F.v.ultimo && F.v.ultimo.pneus && F.v.ultimo.pneus[i] ? `Último checklist: ${escHtml(F.v.ultimo.pneus[i])}` : "";
-    alvo.innerHTML = `<div class="bloco-pneu"><div class="bloco-pneu-tit"><b>${nome} <span class="obrig">*</span></b><small class="ultimo-pneu">${ult}</small></div>${segHtml('pneu-' + id, P.estado, `F.pneus.${id}.estado=this.value; renderPneuCarro('${id}', '${nome}')`)}</div>`;
-}
-function marcarTodosPneus(i) { PNEUS_CARRO.forEach(p => { F.pneus[p.id].estado = ESTADOS_PNEU[i].v; renderPneuCarro(p.id, p.n); }); F.alterado = true; }
+function marcarTodosPneus(i) { posicoesPneu().forEach(p => { F.pneus[p.id].estado = ESTADOS_PNEU[i].v; F.pneus[p.id].tocado = true; renderPneu(p.id); }); F.alterado = true; }
 
 /* =========================================================
    FOTOS E CÂMERA (igual ao app de caminhões)
@@ -643,25 +645,20 @@ async function enviarChecklist() {
     if (document.querySelector('input[name="chk-itens"][value="OUTRO"]:checked') && !document.getElementById('chk-itens-outro').value.trim()) return falhar("Descreva o item em <b>Outro</b>.", 'chk-itens-outro');
     if (!validarPrazoEnvio('oleo')) return;
     let pneus = {};
-    if (F.tipo === 'MOTO') {
-        for (let pos of ['dianteiro', 'traseiro']) {
-            let P = F.pneus[pos], vida = vidaPneuMoto(pos);
-            if (!P.estado) return falhar(`Escolha o estado do <b>pneu ${pos}</b>.`, 'pneu-' + pos);
-            let item = { estado: P.estado, sugestao: vida ? vida.sug : "", km_rodado: vida ? vida.rodado : null, vida_pct: vida ? vida.pct : null };
-            let pedeTroca = P.estado === ESTADOS_PNEU[0].v && (!vida || vida.rodado > 1000);
-            if (pedeTroca && P.troca) {
-                let tk = numKm(P.trocaKm || km), td = P.trocaData;
-                if (!tk || tk > km) return falhar(`O KM da troca do <b>pneu ${pos}</b> não pode ser maior que o KM atual.`, 'troca-km-' + pos);
-                if (P.baseKm && tk < P.baseKm) return falhar(`O KM da troca do <b>pneu ${pos}</b> é menor que o da troca anterior (${fmtKm(P.baseKm)}).`, 'troca-km-' + pos);
-                if (!td) return falhar(`Informe a data da troca do <b>pneu ${pos}</b>.`, 'troca-data-' + pos);
-                item.troca = { km: tk, data: td };
-            }
-            pneus[pos] = item;
+    for (let p of posicoesPneu()) {
+        let P = F.pneus[p.id], vida = vidaPneu(p.id), nome = p.n.toLowerCase();
+        if (!P.estado) return falhar(`Escolha o estado do <b>${nome}</b>.`, 'pneu-' + p.id);
+        let item = { estado: P.estado, sugestao: vida ? vida.sug : "", km_rodado: vida ? vida.rodado : null, vida_pct: vida ? vida.pct : null };
+        if (pedeTrocaPneu(p.id) && P.troca) {
+            let tk = numKm(P.trocaKm || km), td = P.trocaData;
+            if (!tk || tk > km) return falhar(`O KM da troca do <b>${nome}</b> não pode ser maior que o KM atual.`, 'troca-km-' + p.id);
+            if (P.baseKm && tk < P.baseKm) return falhar(`O KM da troca do <b>${nome}</b> é menor que o da troca anterior (${fmtKm(P.baseKm)}).`, 'troca-km-' + p.id);
+            if (!td) return falhar(`Informe a data da troca do <b>${nome}</b>.`, 'troca-data-' + p.id);
+            item.troca = { km: tk, data: td };
         }
-    } else {
-        for (let p of PNEUS_CARRO) { if (!F.pneus[p.id].estado) return falhar(`Escolha o estado do pneu <b>${p.n}</b>.`, 'pneu-' + p.id); pneus[p.id] = F.pneus[p.id].estado; }
-        if (!validarPrazoEnvio('rodizio')) return;
+        pneus[p.id] = item;
     }
+    if (F.tipo === 'CARRO' && !validarPrazoEnvio('rodizio')) return;
     if (F.v.mes_foto !== chaveMesDe(new Date()) && (!b64Lateral || !b64Traseira)) return falhar("Tire as <b>fotos do mês</b> (lateral e traseira).", 'card-fotos');
     if (F.kmBase && km - F.kmBase > SALTO_KM_MAX[F.tipo]) {
         let r = await Swal.fire({ icon: 'warning', title: 'Confira o KM', html: `O KM subiu <b>${fmtKm(km - F.kmBase)} km</b> desde o último registro.<br><br>Último: <b>${fmtKm(F.kmBase)}</b><br>Digitado: <b style="color:#dc2626">${fmtKm(km)}</b>`, showCancelButton: true, confirmButtonText: 'Está certo', cancelButtonText: 'Corrigir', confirmButtonColor: '#1a4d2e', reverseButtons: true });
@@ -681,18 +678,18 @@ async function enviarChecklist() {
     v.km_atual = Math.max(km, numKm(v.km_atual));
     if (pl.oleo.acao === 'novo') v.km_oleo = pl.oleo.km;
     if (pl.rodizio && pl.rodizio.acao === 'novo') v.km_rodizio = pl.rodizio.km;
-    if (F.tipo === 'MOTO') ['dianteiro', 'traseiro'].forEach(pos => { let t = pneus[pos].troca; if (t) v[pos === 'dianteiro' ? 'pneu_d' : 'pneu_t'] = { km: t.km, data: t.data }; });
+    posicoesPneu().forEach(p => { let t = pneus[p.id].troca; if (t) gravarTrocaPneuLocal(v, p.id, { km: t.km, data: t.data }); });
     if (b64Lateral && b64Traseira) v.mes_foto = chaveMesDe(new Date());
     if (!v.motorista) v.motorista = mot;
     let agoraIso = new Date().toISOString();
-    v.ultimo = { data: agoraIso, usuario: window.usuarioLogado, km, pneus: F.tipo === 'CARRO' ? PNEUS_CARRO.map(p => pneus[p.id]) : [pneus.dianteiro.estado, pneus.traseiro.estado] };
+    v.ultimo = { data: agoraIso, usuario: window.usuarioLogado, km, pneus: posicoesPneu().map(p => pneus[p.id].estado) };
     window.historicoChecklist.unshift({ data: agoraIso, placa: F.placa });
     salvarCacheLocal();
 
     let alertas = [];
     let so = ehEletrico(v) ? { cor: '' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[F.tipo]); if (so.cor === 'verm' || so.cor === 'amar') alertas.push(`Óleo: ${so.txt}`);
     if (F.tipo === 'CARRO') { let sr = situacaoPrazo(v.km_rodizio, v.km_atual, ALERTA_RODIZIO_KM); if (sr.cor === 'verm' || sr.cor === 'amar') alertas.push(`Rodízio: ${sr.txt}`); }
-    let careca = F.tipo === 'MOTO' ? ['dianteiro', 'traseiro'].filter(p => pneus[p].estado === ESTADOS_PNEU[2].v).map(p => 'pneu ' + p) : PNEUS_CARRO.filter(p => pneus[p.id] === ESTADOS_PNEU[2].v).map(p => p.n.toLowerCase());
+    let careca = posicoesPneu().filter(p => pneus[p.id].estado === ESTADOS_PNEU[2].v).map(p => p.n.toLowerCase());
     if (careca.length) alertas.push(`Careca: ${careca.join(', ')}`);
 
     F = null;

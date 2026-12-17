@@ -39,6 +39,7 @@ ks.filter(k => k.startsWith('lince-app-') && k !== CACHE)
 | `km_proxima_troca_oleo` | Só quando o usuário informa um novo (sempre > KM atual). |
 | `km_proximo_rodizio` (Carros) | Idem. |
 | `dt_/km_troca_pneu_dianteiro/traseiro` (Motos) | Quando marca o pneu como Novo e confirma que trocou. |
+| `dt_/km_troca_pneu_dm`, `_dp`, `_tm`, `_tp` (Carros) | Idem, por pneu (DM = dianteiro motorista, DP = dianteiro passageiro, TM/TP = traseiros). As colunas são criadas sozinhas no 1º uso. |
 | `motorista` | Só se a célula estiver vazia. |
 | `foto_lateral`, `foto_traseira`, `mes_foto` | 1x por mês. |
 | `pasta_checklist`, `pasta_fotos` | Se a moto/carro não tiver pasta, cria `Checklists_PLACA` / `Fotos_PLACA` ao lado das que já existem e grava o link. |
@@ -50,5 +51,9 @@ PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 
 - `ALERTA_OLEO_KM` moto 300 / carro 1.000 — amarelo quando faltar até isso.
 - `SUGESTAO_OLEO_KM` moto 1.000 / carro 10.000 — botão "KM atual + X". **Confira o intervalo real das motos.**
 - `VIDA_PNEU_MOTO_KM` dianteiro 18.000 / traseiro 12.000 — base da barra de vida e da sugestão (<15% Novo, <85% Boas, senão Careca).
+- `VIDA_PNEU_CARRO_KM` 40.000 — mesma regra, para cada um dos 4 pneus do carro (só depois que a troca do pneu for registrada).
 - `SALTO_KM_MAX` moto 3.000 / carro 5.000 — pede confirmação se o KM subir mais que isso.
 - Veículo com "EV" ou "ELÉTRICO" no modelo não tem bloco de óleo.
+
+## Ao atualizar o Apps Script
+Cole de novo **os dois** arquivos (Codigo.gs e PdfChecklist.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v2).
