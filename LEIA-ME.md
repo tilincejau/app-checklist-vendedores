@@ -93,3 +93,4 @@ Pasta de backup: `PASTA_BACKUP_ID` no topo do `Historico.gs` (hoje: https://driv
 Rodar de novo não duplica nada. **Depois disso, não digite nessas colunas na aba Motos/Carros** (quebra a fórmula):
 edite a linha do **mês atual** no histórico, ou use a Ficha Técnica do app. O app (checklist e ficha) já grava no histórico sozinho.
 Para voltar um valor antigo: copie da linha do mês anterior para a do mês atual.
+Se aparecer `#ERROR!` nas colunas com fórmula, rode `reinstalarFormulas` pelo editor (só refaz as fórmulas).
