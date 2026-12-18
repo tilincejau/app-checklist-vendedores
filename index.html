@@ -17,7 +17,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/@phosphor-icons/web"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    <link rel="stylesheet" href="style.css?v=7">
+    <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -49,6 +49,7 @@
             <button class="tile-menu" onclick="abrirListaPlacas('Abastecimento')"><span class="tile-icone"><i class="ph ph-gas-pump"></i></span><b>Abastecimento</b><small>Gasolina e álcool</small></button>
             <button class="tile-menu" type="button" id="tile-ficha" onclick="abrirListaPlacas('Ficha')" style="display:none;"><span class="tile-icone"><i class="ph ph-file-text"></i></span><b>Ficha Técnica</b><small>Óleo, relação, pneus</small></button>
             <button class="tile-menu" type="button" id="tile-docs" onclick="abrirDocumentos()" style="display:none;"><span class="tile-icone"><i class="ph ph-identification-card"></i></span><b>Licenc. e IPVA</b><small>Vencimentos</small></button>
+            <button class="tile-menu tile-largo tile-problemas" type="button" id="tile-problemas" onclick="abrirProblemas()" style="display:none;"><span class="tile-icone" style="background:#fef2f2; color:#dc2626;"><i class="ph ph-warning-octagon"></i></span><span><b>Problemas Encontrados</b><small>Por placa + plano de ação e correção de KM</small><span id="tile-problemas-qtd" class="tile-problemas-qtd"></span></span></button>
             <button class="tile-menu tile-largo" id="tile-gestor" onclick="abrirPainelGestor()" style="display:none;"><span class="tile-icone" style="background:#eff6ff; color:#1e40af;"><i class="ph ph-chart-line-up"></i></span><span><b>Painel do Gestor</b><small>Consumo km/L, gasolina e álcool, checklists da semana</small></span></button>
         </div>
         <button class="btn-secundario" style="margin-bottom: 10px; border: 1.5px dashed var(--primary-color); color: var(--primary-color); background: transparent;" onclick="forcarSincronizacaoManual()" id="btn-sync-manual"><i class="ph ph-arrows-clockwise"></i> Sincronizar Dados</button>
@@ -93,6 +94,13 @@
     </div>
 
     <!-- LICENCIAMENTO E IPVA -->
+    <div id="tela-problemas" class="app-container" style="display: none;">
+        <header class="topo-app"><img src="img/logo.png" onerror="this.onerror=null;this.src='https://i.postimg.cc/x1Dpgf8n/capa-app-logistica-(400-x-400-px)-(2).png'" alt="Lince" class="topo-logo"><b class="topo-titulo">Lince Carros e Motos</b><button type="button" class="status-conexao" onclick="forcarSincronizacaoManual()"></button></header>
+        <button class="btn-secundario" onclick="voltarParaMenu()"><i class="ph ph-arrow-left"></i> Voltar ao Menu</button>
+        <h2 class="titulo-tela" style="margin-bottom:16px;"><i class="ph ph-warning-octagon"></i> Problemas Encontrados</h2>
+        <div id="conteudo-problemas"></div>
+    </div>
+
     <div id="tela-documentos" class="app-container" style="display: none;">
         <header class="topo-app"><img src="img/logo.png" onerror="this.onerror=null;this.src='https://i.postimg.cc/x1Dpgf8n/capa-app-logistica-(400-x-400-px)-(2).png'" alt="Lince" class="topo-logo"><b class="topo-titulo">Lince Carros e Motos</b><button type="button" class="status-conexao" onclick="forcarSincronizacaoManual()"></button></header>
         <button class="btn-secundario" onclick="voltarParaMenu()"><i class="ph ph-arrow-left"></i> Voltar ao Menu</button>
@@ -144,6 +152,6 @@
     </div>
     <input type="file" id="foto-camera-fallback" accept="image/*" capture="environment" style="display:none;" onchange="processarFoto(this, fotoAlvoCamera)">
 
-    <script src="script.js?v=15"></script>
+    <script src="script.js?v=16"></script>
 </body>
 </html>

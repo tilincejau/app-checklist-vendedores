@@ -8,7 +8,7 @@ Nesta etapa: **Checklist** (liberado para todos os usuários da aba Usuarios).
 
 ## 1. Backend (Apps Script)
 1. Abra a planilha **Base_dados_logística_carros_e_motos** › Extensões › Apps Script.
-2. Crie cinco arquivos e cole: `apps-script/Codigo.gs`, `apps-script/PdfChecklist.gs`, `apps-script/Abastecimento.gs`, `apps-script/Painel.gs` e `apps-script/Historico.gs`.
+2. Crie seis arquivos e cole: `apps-script/Codigo.gs`, `apps-script/PdfChecklist.gs`, `apps-script/Abastecimento.gs`, `apps-script/Painel.gs`, `apps-script/Historico.gs` e `apps-script/Problemas.gs`.
    (Se o script NÃO for criado pela própria planilha, preencha `SPREADSHEET_ID` no topo do Codigo.gs.)
 3. Implantar › Nova implantação › **App da Web** · Executar como: **Eu** · Quem pode acessar: **Qualquer pessoa**.
 4. Autorize (Planilhas + Drive) e copie a URL que termina em `/exec`.
@@ -60,7 +60,7 @@ PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 
 - Veículo com "EV" ou "ELÉTRICO" no modelo não tem bloco de óleo.
 
 ## Ao atualizar o Apps Script
-Cole de novo **os cinco** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs, Painel.gs e Historico.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v10).
+Cole de novo **os seis** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs, Painel.gs, Historico.gs e Problemas.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v11).
 
 ## Painel do Gestor
 Aparece só para quem tem **ADMIN** ou **GERENTE** na coluna `perfil` da aba Usuarios (o servidor também confere). Quem já estava logado precisa sair e entrar de novo para o botão aparecer.
@@ -93,4 +93,19 @@ Pasta de backup: `PASTA_BACKUP_ID` no topo do `Historico.gs` (hoje: https://driv
 Rodar de novo não duplica nada. **Depois disso, não digite nessas colunas na aba Motos/Carros** (quebra a fórmula):
 edite a linha do **mês atual** no histórico, ou use a Ficha Técnica do app. O app (checklist e ficha) já grava no histórico sozinho.
 Para voltar um valor antigo: copie da linha do mês anterior para a do mês atual.
-Se aparecer `#ERROR!` nas colunas com fórmula, rode `reinstalarFormulas` pelo editor (só refaz as fórmulas).
+**Fórmulas das abas Motos e Carros.** Nesta planilha, fórmula gravada pelo script dá `#ERROR!`/`#NAME?`, mas digitada à mão funciona. Por isso você digita só UMA fórmula modelo e o script copia para as demais colunas e linhas:
+- Motos, célula F2: `=SE($A2="";"";PROCX($A2;Historico_Motos!$B:$B;Historico_Motos!C:C;"";0;-1))`
+- Carros, linha 2 da coluna km_troca_pneu_dm (M2): `=SE($A2="";"";PROCX($A2;Historico_Carros!$B:$B;Historico_Carros!C:C;"";0;-1))`
+Depois rode `reinstalarFormulas` (também acerta o fuso para São Paulo). O `C:C` fica sem `$` para andar junto com a coluna.
+As fórmulas procuram a placa de baixo para cima no histórico, então não ordene as abas Historico_* (ou ordene só pela coluna Mês, do mais antigo para o mais novo).
+
+
+## Problemas Encontrados (ADMIN e GERENTE)
+Menu > **Problemas Encontrados**, agrupado por placa, igual ao app de caminhões. Os problemas vêm de:
+- **KM com erro**: sem KM atual; checklist com KM menor que o da base; próxima troca de óleo muito à frente (moto > 3.000 km, carro > 15.000 km); KM da troca da relação ou de pneu maior que o KM atual; rodízio > 15.000 km à frente. Botão **Corrigir KM** abre a ficha técnica na parte certa.
+- Último checklist: itens faltando/com problema (freio, cinto, retrovisor = Alta) e observação do motorista.
+- Óleo, kit relação, pneus e rodízio (vermelho = Alta, amarelo = Média) e Licenciamento/IPVA.
+
+Plano de ação (por item ou da placa inteira): **Data, Solução / plano de ação, Prioridade, Status e Prazo** (ou "Sem definição"). Fica na aba **Plano_Acao**, criada sozinha no primeiro salvamento (uma linha por problema; salvar de novo atualiza a mesma linha).
+Problema de dado (KM, óleo, pneus, documentos) some sozinho quando o dado é corrigido; se for marcado Concluído e o dado continuar errado 2 dias depois, volta como **Reaberto**. Problema do checklist volta como Reaberto se aparecer de novo num checklist novo.
+Limites no topo do script.js: `OLEO_LONGE_KM`, `RODIZIO_LONGE_KM`, `ITENS_ALTA`.

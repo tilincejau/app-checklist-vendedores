@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v14";
+const APP_BUILD = "cm-v15";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -43,7 +43,7 @@ function gravarTrocaPneuLocal(v, pos, t) { if (v.tipo === 'MOTO') v[pos === 'dia
 
 const CHAVE_USER = 'lince_cm_user', CHAVE_BD = 'lince_cm_bd', CHAVE_VERSAO = 'lince_cm_versao', FILA_LS = 'lince_cm_fila', NOME_IDB = 'lince_cm_app';
 
-window.frota = {}; window.listaMotoristas = []; window.historicoChecklist = []; window.histAbast = []; window.usuarioLogado = "";
+window.frota = {}; window.listaMotoristas = []; window.historicoChecklist = []; window.histAbast = []; window.planos = {}; window.usuarioLogado = "";
 window.moduloAtual = 'Checklist'; // tela de placas: 'Checklist' ou 'Abastecimento'
 let isSyncing = false;
 
@@ -88,7 +88,7 @@ function situacaoPrazo(kmPrazo, kmAtual, alerta) {
    CACHE LOCAL E FILA OFFLINE (IndexedDB)
    ========================================================= */
 function salvarCacheLocal() {
-    try { localStorage.setItem(CHAVE_BD, JSON.stringify({ sucesso: true, frota: window.frota, motoristas: window.listaMotoristas, historico: window.historicoChecklist, hist_abast: window.histAbast, documentos: window.documentos, versao_backend: window.versaoServidor || "" })); }
+    try { localStorage.setItem(CHAVE_BD, JSON.stringify({ sucesso: true, frota: window.frota, motoristas: window.listaMotoristas, historico: window.historicoChecklist, hist_abast: window.histAbast, documentos: window.documentos, planos: window.planos, versao_backend: window.versaoServidor || "" })); }
     catch (e) { console.warn("Cache local não salvo:", e); }
 }
 
@@ -249,6 +249,7 @@ function atualizarVariaveisGlobais(res) {
     window.historicoChecklist = res.historico || [];
     window.histAbast = res.hist_abast || [];
     window.documentos = res.documentos || window.documentos || {};
+    window.planos = res.planos || window.planos || {};
     window.versaoServidor = res.versao_backend || window.versaoServidor || '';
     mostrarVersoes();
     renderizarMeusVeiculos();
@@ -307,7 +308,7 @@ async function fazerLogin() {
     }
     btn.innerHTML = "<i class='ph ph-sign-in'></i> Entrar"; btn.disabled = false; atualizarStatusConexao();
 }
-function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist', 'tela-abastecimento', 'tela-gestor', 'tela-ficha', 'tela-documentos'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
+function esconderTodasTelas() { ['tela-login', 'tela-menu', 'tela-placas', 'tela-checklist', 'tela-abastecimento', 'tela-gestor', 'tela-ficha', 'tela-documentos', 'tela-problemas'].forEach(id => document.getElementById(id).style.display = 'none'); window.scrollTo(0, 0); }
 async function sairDaConta() {
     let pend = qtdPendencias();
     if (pend > 0) {
@@ -346,7 +347,8 @@ window.addEventListener('beforeunload', e => { if (enviandoAgora || qtdPendencia
 const ETAPAS_ENVIO = {
     checklist: { tau: 5, etapas: [[0, 'Enviando as respostas...'], [55, 'Gravando na planilha...']] },
     abastecimento: { tau: 4, etapas: [[0, 'Enviando o abastecimento...'], [60, 'Gravando na planilha...']] },
-    ficha: { tau: 4, etapas: [[0, 'Enviando a alteração...'], [60, 'Gravando na planilha...']] }
+    ficha: { tau: 4, etapas: [[0, 'Enviando a alteração...'], [60, 'Gravando na planilha...']] },
+    plano: { tau: 4, etapas: [[0, 'Enviando o plano de ação...'], [60, 'Gravando na planilha...']] }
 };
 const LIMITE_ESPERA_MS = 60000; // passou de 1 minuto: libera a pessoa e continua em segundo plano
 async function aguardarEnvio(localId, tipo = 'abastecimento', limiteMs = LIMITE_ESPERA_MS) {
@@ -399,7 +401,8 @@ function meusVeiculos() {
     return Object.values(window.frota).filter(v => String(v.motorista || "").split('-')[0].trim().toUpperCase() === u).map(v => v.placa).sort();
 }
 function renderizarMeusVeiculos() {
-    atualizarTileGestor(); renderizarAlertas();
+    atualizarTileGestor(); renderizarAlertas(); renderizarTileProblemas();
+    if (document.getElementById('tela-problemas') && document.getElementById('tela-problemas').style.display === 'flex') renderizarProblemas();
     let alvo = document.getElementById('menu-meus-veiculos'); if (!alvo) return;
     alvo.innerHTML = meusVeiculos().map(p => {
         let v = window.frota[p], feito = feitoNaSemana(p), oleo = ehEletrico(v) ? { cor: 'verde', txt: 'elétrico, sem troca' } : situacaoPrazo(v.km_oleo, v.km_atual, ALERTA_OLEO_KM[v.tipo]);
@@ -776,7 +779,7 @@ async function enviarChecklist() {
     if (b64Lateral && b64Traseira) v.mes_foto = chaveMesDe(new Date());
     if (!v.motorista) v.motorista = mot;
     let agoraIso = new Date().toISOString();
-    v.ultimo = { data: agoraIso, usuario: window.usuarioLogado, km, pneus: posicoesPneu().map(p => pneus[p.id].estado) };
+    v.ultimo = { data: agoraIso, usuario: window.usuarioLogado, km, km_menor: false, itens: pl.itens, obs: pl.obs, motorista: mot, pneus: posicoesPneu().map(p => pneus[p.id].estado) };
     window.historicoChecklist.unshift({ data: agoraIso, placa: F.placa });
     salvarCacheLocal();
 
@@ -921,7 +924,7 @@ const NOMES_MES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', '
 let mesGestor = '', filtroGestor = 'todos', buscaGestor = '';
 
 function podeVerPainel() { let s = lerSessao(); return !!s && PERFIS_PAINEL.includes(String(s.perfil || '').trim().toUpperCase()); }
-function atualizarTileGestor() { ['tile-gestor', 'tile-ficha', 'tile-docs'].forEach(id => { let t = document.getElementById(id); if (t) t.style.display = podeVerPainel() ? 'flex' : 'none'; }); }
+function atualizarTileGestor() { ['tile-gestor', 'tile-ficha', 'tile-docs', 'tile-problemas'].forEach(id => { let t = document.getElementById(id); if (t) t.style.display = podeVerPainel() ? 'flex' : 'none'; }); }
 function nomeMes(k) { let [a, m] = k.split('-'); return `${NOMES_MES[+m - 1]}/${a}`; }
 function mesAnteriorDe(k) { let [a, m] = k.split('-').map(Number); m--; if (!m) { m = 12; a--; } return `${a}-${String(m).padStart(2, '0')}`; }
 const fmtKmL = v => v ? v.toFixed(2).replace('.', ',') : '—';
@@ -1208,7 +1211,10 @@ async function editarFicha(secao) {
     if ('km_relacao' in campos) v.km_relacao = campos.km_relacao;
     if ('km_rodizio' in campos) v.km_rodizio = campos.km_rodizio;
     for (let pos in (campos.pneus || {})) gravarTrocaPneuLocal(v, pos, { km: campos.pneus[pos].km, data: campos.pneus[pos].data });
-    salvarCacheLocal(); renderizarFicha();
+    salvarCacheLocal();
+    if (document.getElementById('tela-ficha').style.display === 'flex') renderizarFicha();
+    if (document.getElementById('tela-problemas').style.display === 'flex') renderizarProblemas();
+    renderizarTileProblemas();
     let res = await aguardarEnvio(pl._localId, 'ficha');
     if (res === 'enviado') { Swal.close(); mostrarToast("<i class='ph ph-check-circle'></i> Ficha atualizada na planilha", "#059669"); }
     else Swal.fire({ icon: res === 'segundo_plano' ? 'info' : 'warning', title: 'Alteração guardada', html: res === 'offline' ? 'Sem internet: vai para a planilha quando o sinal voltar.' : (res === 'segundo_plano' ? 'Sinal lento: o envio continua em segundo plano (veja o aviso no topo).' : 'Ainda não confirmada. O app continua tentando (veja o aviso no topo).'), confirmButtonColor: '#1a4d2e' });
@@ -1402,8 +1408,229 @@ async function editarDocumento(placa) {
     if (!(await adicionarNaFila(pl))) return false;
     window.documentos = window.documentos || {}; window.documentos[placa] = r.value;
     salvarCacheLocal();
+    if (document.getElementById('tela-problemas').style.display === 'flex') renderizarProblemas();
+    renderizarTileProblemas();
     if (document.getElementById('tela-documentos').style.display === 'flex') renderizarDocumentos();
     renderizarAlertas();
     mostrarToast(`<i class='ph ph-check-circle'></i> Licenciamento/IPVA de ${escHtml(placa)} atualizado`, "#059669");
     return true;
+}
+
+
+/* =========================================================
+   PROBLEMAS ENCONTRADOS + PLANO DE AÇÃO (ADMIN e GERENTE) — igual ao app de caminhões
+   Agrupado por placa. Vem do último checklist (itens e observação), da ficha (óleo, relação,
+   pneus, rodízio), do Licenc. e IPVA e de KM com cara de erro (para o gestor corrigir).
+   O plano de ação fica na aba "Plano_Acao": Data, Solução / plano de ação, Prioridade, Status e Prazo.
+   ========================================================= */
+const CAT_PROB = { km: 'KM com erro', itens: 'Itens do checklist', oleo: 'Troca de óleo', relacao: 'Kit relação', pneus: 'Pneus', rodizio: 'Rodízio', documentos: 'Licenciamento e IPVA', obs: 'Observações' };
+const ICONE_PROB = { km: 'ph-gauge', itens: 'ph-list-checks', oleo: 'ph-drop', relacao: 'ph-link-simple', pneus: 'ph-tire', rodizio: 'ph-arrows-clockwise', documentos: 'ph-identification-card', obs: 'ph-chat-text' };
+const SUGESTAO_PROB = {
+    km: 'Conferir o KM no painel do veículo e corrigir na ficha técnica.',
+    itens: 'Providenciar o reparo/reposição do item e conferir no próximo checklist.',
+    oleo: 'Agendar a troca de óleo e, depois de trocar, atualizar o KM da próxima troca.',
+    relacao: 'Agendar a troca do kit relação e registrar o KM da troca na ficha.',
+    pneus: 'Programar a troca do pneu e registrar KM e data da troca na ficha.',
+    rodizio: 'Fazer o rodízio dos pneus e atualizar o KM do próximo rodízio.',
+    documentos: 'Emitir a guia e pagar antes do vencimento; depois marcar como pago em Licenc. e IPVA.',
+    obs: 'Conversar com o motorista, avaliar o ponto relatado e definir a solução.'
+};
+const SECAO_FICHA_PROB = { oleo: 'oleo', relacao: 'relacao', pneus: 'pneus', rodizio: 'pneus' }; // botão "Corrigir" abre esta parte da ficha
+const CATS_CONDICAO = ['km', 'oleo', 'relacao', 'pneus', 'rodizio', 'documentos']; // somem sozinhos quando o dado é corrigido
+const ITENS_ALTA = /FREIO|CINTO|RETROVISOR/;
+const OLEO_LONGE_KM = { MOTO: 3000, CARRO: 15000 }, RODIZIO_LONGE_KM = 15000;
+const PRAZO_SEM_DEF = 'Sem definição';
+let filtroProblemas = 'abertos', filtroPlacaProb = '';
+
+function chkItensOk(v) { v = String(v || '').trim().toUpperCase(); return !v || v.indexOf('TODOS OS ITENS') >= 0; }
+function obsVazia(v) { v = String(v == null ? '' : v).trim(); return !v || /^(ok|okay|nada|nenhum[a]?( observa[cç][aã]o)?( informada)?\.?|sem obs.*|-+|n\/a|tudo (ok|certo|bem)\.?)$/i.test(v); }
+function isoMais(dias) { let d = new Date(); d.setDate(d.getDate() + dias); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+function fmtPrazo(d) { return d === PRAZO_SEM_DEF ? PRAZO_SEM_DEF : dataBR(d); }
+
+function coletarProblemas() {
+    let lista = [];
+    let add = (placa, cat, chave, titulo, detalhe, prioridade, ts, secao) => lista.push({ id: placa + '|' + chave, placa, cat, categoria: CAT_PROB[cat], titulo, detalhe: detalhe || '', prioridade, ts: ts || 0, secao: secao || SECAO_FICHA_PROB[cat] || '' });
+    Object.keys(window.frota || {}).sort().forEach(p => {
+        let v = window.frota[p], k = numKm(v.km_atual), st = statusVeiculo(v), c = v.ultimo || null, ts = c && c.data ? (lerData(c.data) || 0) : 0;
+        // 1) KM com cara de erro (o gestor corrige pela ficha)
+        if (!k) add(p, 'km', 'km_atual', 'Sem KM atual na base', 'Informe o KM do painel do veículo', 'Alta', 0, 'dados');
+        if (c && c.km_menor && numKm(c.km) < k) add(p, 'km', 'km_checklist', `Checklist informou KM menor que o da base`, `Checklist: ${fmtKm(c.km)} km · base: ${fmtKm(k)} km. Confira qual está certo.`, 'Média', ts, 'dados');
+        if (k && !ehEletrico(v) && numKm(v.km_oleo) - k > OLEO_LONGE_KM[v.tipo]) add(p, 'km', 'km_oleo', 'Próxima troca de óleo muito à frente', `Troca em ${fmtKm(v.km_oleo)} km · KM atual ${fmtKm(k)} (faltam ${fmtKm(numKm(v.km_oleo) - k)} km, o normal é até ${fmtKm(OLEO_LONGE_KM[v.tipo])})`, 'Média', 0, 'oleo');
+        if (v.tipo === 'MOTO' && k && numKm(v.km_relacao) > k) add(p, 'km', 'km_relacao', 'KM da troca da relação maior que o KM atual', `Troca com ${fmtKm(v.km_relacao)} km · KM atual ${fmtKm(k)}`, 'Média', 0, 'relacao');
+        if (v.tipo === 'CARRO' && k && numKm(v.km_rodizio) - k > RODIZIO_LONGE_KM) add(p, 'km', 'km_rodizio', 'Próximo rodízio muito à frente', `Rodízio em ${fmtKm(v.km_rodizio)} km · KM atual ${fmtKm(k)}`, 'Baixa', 0, 'pneus');
+        posicoesPneu(v.tipo).forEach(pp => { let b = baseTrocaPneu(v, pp.id); if (k && numKm(b.km) > k) add(p, 'km', 'km_pneu_' + pp.id, `${pp.n}: KM da troca maior que o KM atual`, `Troca com ${fmtKm(b.km)} km · KM atual ${fmtKm(k)}`, 'Média', 0, 'pneus'); });
+        // 2) Óleo, relação, pneus e rodízio (vermelho = Alta, amarelo = Média)
+        let pri = cor => cor === 'verm' ? 'Alta' : 'Média';
+        if (st.oleo && (st.oleo.cor === 'verm' || st.oleo.cor === 'amar') && st.oleo.falta !== null) add(p, 'oleo', 'oleo', `Óleo: ${st.oleo.falta > 0 ? 'faltam ' + fmtKm(st.oleo.falta) + ' km' : st.oleo.txt}`, `Troca em ${fmtKm(v.km_oleo)} km · KM atual ${fmtKm(k)}`, pri(st.oleo.cor));
+        if (st.relacao && (st.relacao.cor === 'verm' || st.relacao.cor === 'amar')) add(p, 'relacao', 'relacao', `Kit relação: ${st.relacao.pct}% da vida`, `Rodando ${fmtKm(st.relacao.rodado)} km desde a troca (vida ~${fmtKm(VIDA_RELACAO_KM)} km)`, pri(st.relacao.cor));
+        st.pneusLista.forEach(pn => { if (pn.cor === 'verm' || pn.cor === 'amar') add(p, 'pneus', 'pneu_' + pn.id, `${pn.nome}: ${/CARECA/.test(pn.estado) ? 'careca no último checklist' : pn.pct + '% da vida'}`, pn.rodado !== null ? `${fmtKm(pn.rodado)} km rodados desde a troca` : '', pri(pn.cor)); });
+        if (st.rodizio && (st.rodizio.cor === 'verm' || st.rodizio.cor === 'amar') && st.rodizio.falta !== null) add(p, 'rodizio', 'rodizio', `Rodízio: ${st.rodizio.falta > 0 ? 'faltam ' + fmtKm(st.rodizio.falta) + ' km' : st.rodizio.txt}`, `Rodízio em ${fmtKm(v.km_rodizio)} km · KM atual ${fmtKm(k)}`, pri(st.rodizio.cor));
+        // 3) Último checklist: itens e observação
+        if (c) {
+            let origem = `Checklist de ${dataBR(String(c.data).slice(0, 10))}${c.motorista ? ' · ' + nomeMotorista(c.motorista) : ''}`;
+            if (!chkItensOk(c.itens)) { let t = String(c.itens).replace(/ \| /g, ', ').replace(/OUTROS: /, ''); add(p, 'itens', 'itens', `Itens: ${t}`, origem, ITENS_ALTA.test(t.toUpperCase()) ? 'Alta' : 'Média', ts); }
+            if (!obsVazia(c.obs)) add(p, 'obs', 'obs', 'Observação do motorista', `"${c.obs}" · ${origem}`, 'Baixa', ts);
+        }
+    });
+    // 4) Licenciamento e IPVA
+    placasDocs().forEach(p => Object.keys(DOC_SUBS).forEach(sub => {
+        let s = statusDoc(p, sub);
+        if (s.nivel === 'vencido' || s.nivel === 'alerta') add(p, 'documentos', 'doc_' + sub, `${s.nome}: ${s.texto}`, s.detalhe || '', s.nivel === 'vencido' ? 'Alta' : 'Média', 0, 'documentos');
+    }));
+    // Junta com os planos salvos
+    let hoje = hojeISO();
+    lista.forEach(i => {
+        let pl = (window.planos || {})[i.id] || null; i.plano = pl; i.prioridadeAuto = i.prioridade;
+        if (pl && String(pl.prioridade_definida) === 'SIM' && ['Alta', 'Média', 'Baixa'].includes(pl.prioridade)) i.prioridade = pl.prioridade;
+        i.status = pl ? (pl.status || 'Pendente') : 'Sem plano';
+        let atual = pl && pl.atualizado_em ? new Date(pl.atualizado_em).getTime() : 0;
+        if (pl && pl.status === 'Concluído' && i.ts && atual && i.ts > atual) i.status = 'Reaberto'; // apareceu de novo num checklist depois
+        if (pl && pl.status === 'Concluído' && CATS_CONDICAO.includes(i.cat) && !/\|km_checklist$/.test(i.id) && atual && Date.now() - atual > 2 * 86400000) i.status = 'Reaberto'; // dado continua errado 2 dias depois
+        i.atrasado = !!(pl && pl.prazo && pl.prazo !== PRAZO_SEM_DEF && pl.prazo < hoje && i.status !== 'Concluído');
+        i.aberto = i.status !== 'Concluído';
+    });
+    return lista;
+}
+
+function pontosDeMelhoria(lista) {
+    let ab = lista.filter(i => i.aberto), d = [], por = c => ab.filter(i => i.cat === c).length;
+    let altas = ab.filter(i => i.prioridade === 'Alta').length, sem = ab.filter(i => i.status === 'Sem plano').length, atr = ab.filter(i => i.atrasado).length;
+    if (altas) d.push(`Resolva primeiro os ${altas} problema(s) de prioridade ALTA (vencidos, freios, cinto, pneus no limite).`);
+    if (sem) d.push(`${sem} problema(s) ainda sem plano de ação: defina a solução e o prazo.`);
+    if (atr) d.push(`${atr} plano(s) com o prazo vencido: cobre ou remarque o prazo.`);
+    if (por('km')) d.push(`${por('km')} KM com cara de erro: corrija pela própria lista (botão Corrigir) para os alertas ficarem certos.`);
+    if (por('oleo') >= 2) d.push('Várias trocas de óleo pendentes: agende em lote com a oficina.');
+    if (por('pneus') + por('relacao') >= 3) d.push('Muitos pneus/kits relação no fim da vida: programe as compras do mês.');
+    let porPlaca = {}; ab.forEach(i => porPlaca[i.placa] = (porPlaca[i.placa] || 0) + 1);
+    let top = Object.entries(porPlaca).sort((a, b) => b[1] - a[1]).slice(0, 3).filter(x => x[1] >= 3);
+    if (top.length) d.push('Veículos com mais problemas: ' + top.map(x => `${x[0]} (${x[1]})`).join(', ') + '. Avalie uma revisão geral.');
+    let semChk = pendentesSemana().length; if (semChk) d.push(`${semChk} veículo(s) sem checklist nesta semana: os problemas deles podem não aparecer aqui.`);
+    if (!d.length) d.push('Nenhum ponto crítico. Continue com os checklists semanais em dia.');
+    return d;
+}
+
+function renderizarTileProblemas() {
+    let t = document.getElementById('tile-problemas-qtd'); if (!t) return;
+    if (!podeVerPainel() || !Object.keys(window.frota || {}).length) { t.textContent = ''; return; }
+    let ab = coletarProblemas().filter(i => i.aberto), altas = ab.filter(i => i.prioridade === 'Alta').length;
+    t.innerHTML = ab.length ? `<span class="badge-prob">${ab.length} aberto${ab.length > 1 ? 's' : ''}</span>${altas ? `<span class="badge-prob alta">${altas} alta</span>` : ''}` : '<span class="badge-prob ok">Nenhum problema</span>';
+}
+function abrirProblemas() { if (!podeVerPainel()) return; esconderTodasTelas(); document.getElementById('tela-problemas').style.display = 'flex'; renderizarProblemas(); }
+function filtrarProblemas(f) { filtroProblemas = f; renderizarProblemas(); }
+function filtrarPlacaProblemas(p) { filtroPlacaProb = p; renderizarProblemas(); }
+function problemasFiltrados(lista) {
+    return lista.filter(i => (!filtroPlacaProb || i.placa === filtroPlacaProb) && (
+        filtroProblemas === 'todos' ? true : filtroProblemas === 'concluidos' ? !i.aberto : !i.aberto ? false :
+        filtroProblemas === 'alta' ? i.prioridade === 'Alta' : filtroProblemas === 'semplano' ? i.status === 'Sem plano' :
+        filtroProblemas === 'atrasados' ? i.atrasado : filtroProblemas === 'km' ? i.cat === 'km' : true));
+}
+const PESO_PRI = { Alta: 0, 'Média': 1, Baixa: 2 };
+function classePri(p) { return p === 'Alta' ? 'alta' : (p === 'Média' ? 'media' : 'baixa'); }
+
+function renderizarProblemas() {
+    let alvo = document.getElementById('conteudo-problemas'); if (!alvo) return;
+    let lista = coletarProblemas(), ab = lista.filter(i => i.aberto), vis = problemasFiltrados(lista);
+    let k = { total: ab.length, alta: ab.filter(i => i.prioridade === 'Alta').length, sem: ab.filter(i => i.status === 'Sem plano').length, atr: ab.filter(i => i.atrasado).length, km: ab.filter(i => i.cat === 'km').length };
+    let filtros = [['abertos', `Abertos (${k.total})`], ['alta', `Alta (${k.alta})`], ['semplano', `Sem plano (${k.sem})`], ['atrasados', `Atrasados (${k.atr})`], ['km', `KM com erro (${k.km})`], ['concluidos', `Concluídos (${lista.length - ab.length})`], ['todos', `Todos (${lista.length})`]];
+    let placas = [...new Set(lista.map(i => i.placa))].sort(), porPlaca = {};
+    vis.forEach(i => (porPlaca[i.placa] = porPlaca[i.placa] || []).push(i));
+    let ordemCat = Object.keys(CAT_PROB);
+    let corpo = Object.keys(porPlaca).sort().map(p => {
+        let its = porPlaca[p].sort((a, b) => (PESO_PRI[a.prioridade] - PESO_PRI[b.prioridade]) || ordemCat.indexOf(a.cat) - ordemCat.indexOf(b.cat));
+        let v = window.frota[p] || {}, nA = its.filter(i => i.prioridade === 'Alta').length, nS = its.filter(i => i.status === 'Sem plano').length, nT = its.filter(i => i.atrasado).length;
+        return `<div class="card grupo-prob card-placa-prob" data-placa="${escHtml(p)}">
+          <div class="placa-prob-cab"><div><b class="placa-tag" style="font-size:15px;">${escHtml(p)}</b> <small>${escHtml(v.modelo || '')}${v.motorista ? ' · ' + escHtml(nomeMotorista(v.motorista)) : ''}</small></div>
+            <div class="placa-prob-cont">${its.length} problema${its.length > 1 ? 's' : ''}${nA ? ` · <b style="color:var(--sem-verm)">${nA} alta</b>` : ''}${nS ? ` · <b style="color:#b45309">${nS} sem plano</b>` : ''}${nT ? ` · <b style="color:var(--sem-verm)">${nT} atrasado${nT > 1 ? 's' : ''}</b>` : ''}</div></div>
+          ${its.map(i => {
+            let pl = i.plano, stCls = i.status === 'Concluído' ? 'ok' : (i.status === 'Sem plano' ? 'sem' : (i.status === 'Reaberto' ? 'reaberto' : 'and'));
+            return `<div class="item-prob pri-${classePri(i.prioridade)}" onclick="editarPlanoAcao('${escHtml(i.id)}')" style="cursor:pointer;">
+                <div class="item-prob-topo"><i class="ph ${ICONE_PROB[i.cat] || 'ph-warning'}" style="color:#6b7280;"></i><span class="pri-tag">${i.prioridade}</span><span class="st-tag st-${stCls}">${i.status}</span>${i.atrasado ? '<span class="st-tag st-atrasado">Atrasado</span>' : ''}<small style="color:#9ca3af; margin-left:auto;">${escHtml(i.categoria)}</small></div>
+                <div class="item-prob-titulo">${escHtml(i.titulo)}</div>
+                ${i.detalhe ? `<div class="item-prob-det">${escHtml(i.detalhe)}</div>` : ''}
+                ${pl && pl.plano_acao ? `<div class="item-prob-plano"><b>Solução:</b> ${escHtml(pl.plano_acao)}<br><small>${pl.data ? 'Data ' + dataBR(pl.data) + ' · ' : ''}${pl.prazo ? 'Prazo: ' + fmtPrazo(pl.prazo) : 'Sem prazo'}${pl.data_conclusao ? ' · Concluído em ' + dataBR(pl.data_conclusao) : ''}</small></div>` : ''}
+                ${i.secao && i.aberto ? `<button type="button" class="btn-corrigir-km" onclick="event.stopPropagation(); corrigirPelaFicha('${escHtml(i.placa)}','${i.secao}')"><i class="ph ph-pencil-simple"></i> ${i.cat === 'km' ? 'Corrigir KM' : (i.cat === 'documentos' ? 'Atualizar Licenc./IPVA' : 'Atualizar na ficha')}</button>` : ''}
+            </div>`; }).join('')}
+          <button type="button" class="btn-plano" onclick="editarPlanoPlaca('${escHtml(p)}')"><i class="ph ph-clipboard-text"></i> ${its.some(i => !i.plano) ? 'Criar plano de ação da placa' : 'Editar plano de ação da placa'} (${its.length})</button>
+        </div>`;
+    }).join('');
+    alvo.innerHTML = `
+      <div class="kpis">
+        <div class="kpi"><small>Abertos</small><b>${k.total}</b><span class="var neutro">${new Set(ab.map(i => i.placa)).size} veículos</span></div>
+        <div class="kpi"><small>Prioridade alta</small><b style="color:var(--sem-verm)">${k.alta}</b><span class="var neutro">resolver primeiro</span></div>
+        <div class="kpi"><small>Sem plano</small><b style="color:#b45309">${k.sem}</b><span class="var ${k.atr ? 'sobe-ruim' : 'neutro'}">${k.atr} atrasado(s)</span></div>
+      </div>
+      <div class="card card-pontos"><h3 class="card-titulo"><i class="ph ph-lightbulb"></i> Pontos de melhoria</h3><ul>${pontosDeMelhoria(lista).map(d => `<li>${escHtml(d)}</li>`).join('')}</ul></div>
+      <div class="filtro-grupos">${filtros.map(f => `<button type="button" class="${f[0] === filtroProblemas ? 'ativo' : ''}" onclick="filtrarProblemas('${f[0]}')">${f[1]}</button>`).join('')}</div>
+      <select class="input-campo" style="margin-bottom:14px;" onchange="filtrarPlacaProblemas(this.value)"><option value="">Todos os veículos</option>${placas.map(p => `<option value="${p}" ${p === filtroPlacaProb ? 'selected' : ''}>${p}</option>`).join('')}</select>
+      ${corpo || `<div class="card"><p class="lista-alertas-vazia"><i class="ph-fill ph-check-circle" style="color:var(--sem-verde); font-size:30px; display:block; margin:0 auto 6px;"></i>Nenhum problema nesta lista.</p></div>`}
+      <p class="nota-gerente">Os problemas vêm do último checklist de cada veículo, da ficha técnica (óleo, relação, pneus, rodízio), do Licenc. e IPVA e de KM que parecem errados. Quando o dado é corrigido, o problema sai sozinho daqui.</p>`;
+}
+
+// Corrigir KM / dados direto da lista: abre a parte certa da ficha técnica
+function corrigirPelaFicha(placa, secao) { if (secao === 'documentos') return editarDocumento(placa); FI = placa; editarFicha(secao); }
+
+function htmlCamposPlano(n, i, pl) {
+    let sd = pl.prazo === PRAZO_SEM_DEF, prazo = pl.prazo && !sd ? pl.prazo : isoMais(i.prioridade === 'Alta' ? 2 : 7);
+    return `<label class="swal-campo-label">Solução / plano de ação</label>
+      <textarea id="pp-plano-${n}" class="swal2-textarea swal-campo" rows="2" placeholder="${escHtml(SUGESTAO_PROB[i.cat] || '')}">${escHtml(pl.plano_acao || (n === 'u' ? '' : SUGESTAO_PROB[i.cat] || ''))}</textarea>
+      ${n === 'u' ? `<button type="button" class="btn-sugestao-km" onclick="document.getElementById('pp-plano-u').value = ${escHtml(JSON.stringify(SUGESTAO_PROB[i.cat] || ''))};">Usar sugestão</button>` : ''}
+      <div class="pp-linha">
+        <div><label class="swal-campo-label">Data</label><input id="pp-data-${n}" type="date" class="swal2-input swal-campo" value="${pl.data || hojeISO()}" max="${hojeISO()}"></div>
+        <div><label class="swal-campo-label">Prazo</label><input id="pp-prazo-${n}" type="date" class="swal2-input swal-campo pp-prazo" value="${prazo}" ${sd ? 'disabled style="opacity:.4"' : ''}></div>
+      </div>
+      <label style="display:flex; align-items:center; gap:8px; font-size:12px; margin:4px 0 0;"><input id="pp-sd-${n}" class="pp-semdef" type="checkbox" ${sd ? 'checked' : ''} onchange="let d=document.getElementById('pp-prazo-${n}'); d.disabled=this.checked; d.style.opacity=this.checked?'.4':'1';"> Prazo sem definição (ex.: aguardando peças)</label>
+      <div class="pp-linha">
+        <div><label class="swal-campo-label">Prioridade</label><select id="pp-pri-${n}" class="swal2-select swal-campo">${['Alta', 'Média', 'Baixa'].map(p => `<option ${i.prioridade === p ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+        <div><label class="swal-campo-label">Status</label><select id="pp-st-${n}" class="swal2-select swal-campo">${['Pendente', 'Em andamento', 'Concluído'].map(s => `<option ${((pl.status || 'Pendente') === s) ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+      </div>`;
+}
+function lerCamposPlano(n, i) {
+    let txt = document.getElementById('pp-plano-' + n).value.trim(); if (!txt) return null;
+    let pri = document.getElementById('pp-pri-' + n).value, sd = document.getElementById('pp-sd-' + n).checked, prazo = document.getElementById('pp-prazo-' + n).value;
+    return { data: document.getElementById('pp-data-' + n).value || hojeISO(), plano_acao: txt, prioridade: pri, prioridade_definida: pri !== i.prioridadeAuto ? 'SIM' : '',
+             status: document.getElementById('pp-st-' + n).value, prazo: sd ? PRAZO_SEM_DEF : prazo };
+}
+async function gravarPlanos(pares) {
+    window.planos = window.planos || {}; let ok = 0, ultimo = null;
+    for (const { i, v } of pares) {
+        let pl = i.plano || {}, novo = Object.assign({ id: i.id, placa: i.placa, tipo: (window.frota[i.placa] || {}).tipo || '', categoria: i.categoria, problema: i.titulo + (i.detalhe ? ' - ' + i.detalhe : '') }, v);
+        let item = Object.assign({ acao: 'salvar_plano_acao' }, novo);
+        if (!(await adicionarNaFila(item))) continue;
+        window.planos[i.id] = Object.assign({}, pl, novo, { atualizado_em: new Date().toISOString(), data_conclusao: novo.status === 'Concluído' ? (pl.data_conclusao || hojeISO()) : '' });
+        ok++; ultimo = item;
+    }
+    salvarCacheLocal(); renderizarProblemas(); renderizarTileProblemas();
+    if (ultimo) { let res = await aguardarEnvio(ultimo._localId, 'plano'); Swal.close(); mostrarToast(res === 'enviado' ? `<i class='ph ph-check-circle'></i> ${ok} plano(s) salvo(s) na planilha` : `<i class='ph ph-cloud-arrow-up'></i> ${ok} plano(s) guardado(s): envio em segundo plano`, res === 'enviado' ? "#059669" : "#b45309"); }
+    return ok;
+}
+
+async function editarPlanoAcao(id) {
+    let i = coletarProblemas().find(x => x.id === id); if (!i) return;
+    let pl = i.plano || {};
+    let r = await Swal.fire({
+        title: `${i.placa} · Plano de ação`, width: 560, focusConfirm: false, showCancelButton: true, showDenyButton: !!i.secao, denyButtonText: i.cat === 'km' ? 'Corrigir KM' : (i.cat === 'documentos' ? 'Atualizar Licenc./IPVA' : 'Atualizar na ficha'), denyButtonColor: '#1e40af',
+        confirmButtonText: 'Salvar', cancelButtonText: 'Cancelar', confirmButtonColor: '#1a4d2e',
+        html: `<div style="text-align:left"><div class="pp-tit" style="background:#f9fafb; border:1px solid #e5e7eb; border-radius:10px; padding:10px; margin-bottom:6px;"><b>${escHtml(i.titulo)}</b>${i.detalhe ? `<small>${escHtml(i.detalhe)}</small>` : ''}<span style="color:${i.prioridade === 'Alta' ? '#dc2626' : '#b45309'}; font-weight:700; font-size:12px;">Prioridade automática: ${i.prioridadeAuto}</span></div>
+            ${htmlCamposPlano('u', i, pl)}
+            ${CATS_CONDICAO.includes(i.cat) ? '<p style="font-size:11px; color:#6b7280; margin:8px 0 0;">Depois de resolver, corrija/atualize o dado (botão azul): assim o problema sai sozinho.</p>' : ''}</div>`,
+        preConfirm: () => { let v = lerCamposPlano('u', i); if (!v) { Swal.showValidationMessage('Escreva a solução / plano de ação (ou toque em "Usar sugestão")'); return false; } return v; }
+    });
+    if (r.isDenied) return corrigirPelaFicha(i.placa, i.secao);
+    if (!r.isConfirmed) return;
+    await gravarPlanos([{ i, v: r.value }]);
+}
+
+async function editarPlanoPlaca(placa) {
+    let its = problemasFiltrados(coletarProblemas()).filter(i => i.placa === placa).sort((a, b) => PESO_PRI[a.prioridade] - PESO_PRI[b.prioridade]);
+    if (!its.length) return;
+    let html = `<div style="text-align:left">
+      <div class="pp-comum"><label class="swal-campo-label">Prazo para todos</label>
+        <div style="display:flex; gap:6px; align-items:center;"><input id="pp-prazo-todos" type="date" class="swal2-input swal-campo" style="margin:0; flex:1;">
+        <button type="button" class="btn-sugestao-km" style="margin:0;" onclick="let v=document.getElementById('pp-prazo-todos').value; if(v) document.querySelectorAll('.pp-prazo').forEach(e=>{e.value=v; e.disabled=false; e.style.opacity=1;}); document.querySelectorAll('.pp-semdef').forEach(e=>e.checked=false);">Aplicar</button></div></div>
+      ${its.map((i, n) => `<div class="pp-item pri-${classePri(i.prioridade)}"><div class="pp-tit"><b>${n + 1}. ${escHtml(i.titulo)}</b>${i.detalhe ? `<small>${escHtml(i.detalhe)}</small>` : ''}</div>${htmlCamposPlano(n, i, i.plano || {})}</div>`).join('')}
+      <p style="font-size:11px; color:#6b7280; margin:8px 0 0;">A solução já vem sugerida: ajuste o que precisar. Apague o texto de um item para não salvar o plano dele. KM errado: corrija pelo botão "Corrigir KM" na lista.</p></div>`;
+    let r = await Swal.fire({ title: `${placa} · Plano de ação (${its.length})`, html, width: 640, showCancelButton: true, confirmButtonText: 'Salvar todos', cancelButtonText: 'Cancelar', confirmButtonColor: '#1a4d2e', focusConfirm: false,
+        preConfirm: () => { let out = []; its.forEach((i, n) => { let v = lerCamposPlano(n, i); if (v) out.push({ i, v }); }); if (!out.length) { Swal.showValidationMessage('Escreva ao menos uma solução / plano de ação'); return false; } return out; } });
+    if (!r.isConfirmed || !r.value) return;
+    await gravarPlanos(r.value);
 }

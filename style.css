@@ -659,3 +659,10 @@ button[id^="btn-editar"]:hover { background: #d1fae5 !important; }
 .envio-info b { color: var(--primary-color); }
 .envio-aviso { margin: 14px 0 0; font-size: 13px; color: #b45309; font-weight: 700; }
 .envio-aviso small { color: #6b7280; font-weight: 500; }
+
+/* cm-v15: Problemas Encontrados */
+.btn-corrigir-km { margin-top: 8px; border: 1.5px solid #1e40af; color: #1e40af; background: #eff6ff; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit; }
+.btn-corrigir-km i { vertical-align: -2px; }
+.pp-linha input[type=date] { width: 100%; box-sizing: border-box; margin-left: 0; margin-right: 0; }
+.swal2-textarea.swal-campo { font-family: inherit; font-size: 14px; line-height: 1.35; height: auto; min-height: 64px; }
+.pp-linha .swal2-input.swal-campo, .pp-linha .swal2-select.swal-campo { font-size: 14px; padding-left: 8px; padding-right: 8px; }
