@@ -5,7 +5,7 @@
    para não apagar o cache do app de caminhões se os dois estiverem no mesmo site.
    ========================================================= */
 const PREFIXO = 'lince-cm-';
-const CACHE = PREFIXO + 'v15';
+const CACHE = PREFIXO + 'v16';
 const ARQUIVOS_APP = ['./', 'index.html', 'script.js', 'style.css', 'manifest.json'];
 const HOSTS_ESTATICOS = ['unpkg.com', 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com', 'i.postimg.cc'];
 const HOSTS_CORS = ['unpkg.com', 'cdn.jsdelivr.net', 'fonts.googleapis.com', 'fonts.gstatic.com'];

@@ -666,3 +666,6 @@ button[id^="btn-editar"]:hover { background: #d1fae5 !important; }
 .pp-linha input[type=date] { width: 100%; box-sizing: border-box; margin-left: 0; margin-right: 0; }
 .swal2-textarea.swal-campo { font-family: inherit; font-size: 14px; line-height: 1.35; height: auto; min-height: 64px; }
 .pp-linha .swal2-input.swal-campo, .pp-linha .swal2-select.swal-campo { font-size: 14px; padding-left: 8px; padding-right: 8px; }
+
+/* cm-v16: relatórios PDF */
+.btn-pdf-rel { background: linear-gradient(135deg, #1e40af 0%, #1e3a8a 100%); }

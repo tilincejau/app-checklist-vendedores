@@ -8,7 +8,7 @@ Nesta etapa: **Checklist** (liberado para todos os usuários da aba Usuarios).
 
 ## 1. Backend (Apps Script)
 1. Abra a planilha **Base_dados_logística_carros_e_motos** › Extensões › Apps Script.
-2. Crie seis arquivos e cole: `apps-script/Codigo.gs`, `apps-script/PdfChecklist.gs`, `apps-script/Abastecimento.gs`, `apps-script/Painel.gs`, `apps-script/Historico.gs` e `apps-script/Problemas.gs`.
+2. Crie sete arquivos e cole: `apps-script/Codigo.gs`, `apps-script/PdfChecklist.gs`, `apps-script/Abastecimento.gs`, `apps-script/Painel.gs`, `apps-script/Historico.gs`, `apps-script/Problemas.gs` e `apps-script/Relatorios.gs`.
    (Se o script NÃO for criado pela própria planilha, preencha `SPREADSHEET_ID` no topo do Codigo.gs.)
 3. Implantar › Nova implantação › **App da Web** · Executar como: **Eu** · Quem pode acessar: **Qualquer pessoa**.
 4. Autorize (Planilhas + Drive) e copie a URL que termina em `/exec`.
@@ -60,7 +60,7 @@ PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 
 - Veículo com "EV" ou "ELÉTRICO" no modelo não tem bloco de óleo.
 
 ## Ao atualizar o Apps Script
-Cole de novo **os seis** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs, Painel.gs, Historico.gs e Problemas.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v11).
+Cole de novo **os sete** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs, Painel.gs, Historico.gs, Problemas.gs e Relatorios.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v12).
 
 ## Painel do Gestor
 Aparece só para quem tem **ADMIN** ou **GERENTE** na coluna `perfil` da aba Usuarios (o servidor também confere). Quem já estava logado precisa sair e entrar de novo para o botão aparecer.
@@ -109,3 +109,11 @@ Menu > **Problemas Encontrados**, agrupado por placa, igual ao app de caminhões
 Plano de ação (por item ou da placa inteira): **Data, Solução / plano de ação, Prioridade, Status e Prazo** (ou "Sem definição"). Fica na aba **Plano_Acao**, criada sozinha no primeiro salvamento (uma linha por problema; salvar de novo atualiza a mesma linha).
 Problema de dado (KM, óleo, pneus, documentos) some sozinho quando o dado é corrigido; se for marcado Concluído e o dado continuar errado 2 dias depois, volta como **Reaberto**. Problema do checklist volta como Reaberto se aparecer de novo num checklist novo.
 Limites no topo do script.js: `OLEO_LONGE_KM`, `RODIZIO_LONGE_KM`, `ITENS_ALTA`.
+
+
+## Relatórios em PDF (iguais aos da logística)
+- **Problemas**: `Problemas_Comercial_aaaa_mm.pdf` na pasta https://drive.google.com/drive/folders/1dgdHo4PrSlmjXLbebgRGveCnAFT1KJbw, organizado em `ano > mês` (ex.: `2026 > 12. Dezembro`). Agrupado por placa, com KPIs, pontos de melhoria, "o que foi feito no mês" e **assinaturas em todas as páginas** (nomes em `ASSINATURAS_REL` no topo do `Relatorios.gs`).
+- **Painel do Gerente**: `Painel_Gerente_Comercial_aaaa_mm.pdf` na pasta https://drive.google.com/drive/folders/1bunQksgnGRr3XWTop8dk-yl5FbC0xcmo, também `ano > mês`. Motos e carros (gasolina, álcool, média, gasto em R$), destaques para a reunião, consumo por veículo, checklists do mês, problemas por categoria, planos resolvidos e Licenc./IPVA.
+- Pelo app: **Gerar PDF desta lista** (Problemas Encontrados, respeita o filtro) e **Relatório PDF do mês** (Painel do Gestor, mês escolhido). Gerar de novo no mesmo mês substitui o arquivo.
+- Automático: rode **`instalarRelatorios`** UMA vez no editor. Problemas: toda sexta ~11h (problemas abertos, arquivo do mês). Painel do Gerente: todo dia 1º ~7h (mês que fechou).
+- Na mão pelo editor: `gerarRelatorioProblemas`, `gerarPainelMesPassado`, `gerarPainelMesAtual`.

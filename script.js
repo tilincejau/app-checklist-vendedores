@@ -8,7 +8,7 @@
 
 const API_URL = "https://script.google.com/macros/s/AKfycbzChL2PQqY5NOvqMt4tzPb1O53UpCJ7NszvfOSg6s8tAqQYFQg3Q3CZKJ3ciqJpHFFB/exec"; // termina em /exec
 const APP_VERSAO = "1.0";
-const APP_BUILD = "cm-v15";
+const APP_BUILD = "cm-v16";
 
 // ---------- REGRAS (ajuste aqui) ----------
 const ALERTA_OLEO_KM = { MOTO: 300, CARRO: 1000 };    // amarelo quando faltar até X km para a troca de óleo
@@ -1033,7 +1033,9 @@ function renderizarPainelGestor(carregando) {
         ${tabela}
         <p class="lista-alertas-vazia" id="busca-gestor-vazio" style="display:none;">Nenhuma placa encontrada.</p>
         <p class="nota-gerente">Comparado com ${nomeMes(ant)}. km/L = KM rodado entre abastecimentos seguidos ÷ litros (gasolina e álcool juntos; o álcool rende menos). Linhas em vermelho: média caiu 20% ou mais (só compara com 2+ abastecimentos em cada mês). Saltos acima de ${fmtKm(SALTO_KM_MAX.MOTO)} km (moto) e ${fmtKm(SALTO_KM_MAX.CARRO)} km (carro) são ignorados.</p>
-      </div>`;
+      </div>
+      <button type="button" class="btn-principal btn-pdf-rel" onclick="gerarPdfGerenteApp()"><i class="ph ph-file-pdf"></i> Relatório PDF de ${nomeMes(sel)}</button>
+      <p class="nota-gerente" style="text-align:center;">Salvo no Drive em Painel Gerente > ano > mês. Todo dia 1º o do mês que fechou é gerado sozinho.</p>`;
     if (buscaGestor) filtrarPlacaGestor(buscaGestor);
 }
 
@@ -1560,6 +1562,8 @@ function renderizarProblemas() {
         <div class="kpi"><small>Sem plano</small><b style="color:#b45309">${k.sem}</b><span class="var ${k.atr ? 'sobe-ruim' : 'neutro'}">${k.atr} atrasado(s)</span></div>
       </div>
       <div class="card card-pontos"><h3 class="card-titulo"><i class="ph ph-lightbulb"></i> Pontos de melhoria</h3><ul>${pontosDeMelhoria(lista).map(d => `<li>${escHtml(d)}</li>`).join('')}</ul></div>
+      <button type="button" class="btn-principal btn-pdf-rel" style="margin:0 0 6px;" onclick="gerarPdfProblemasApp()"><i class="ph ph-file-pdf"></i> Gerar PDF desta lista</button>
+      <p class="nota-gerente" style="margin:0 0 12px;"><i class="ph ph-clock"></i> Salvo no Drive em Problemas > ano > mês. Toda sexta ~11h o PDF dos problemas abertos é gerado sozinho.</p>
       <div class="filtro-grupos">${filtros.map(f => `<button type="button" class="${f[0] === filtroProblemas ? 'ativo' : ''}" onclick="filtrarProblemas('${f[0]}')">${f[1]}</button>`).join('')}</div>
       <select class="input-campo" style="margin-bottom:14px;" onchange="filtrarPlacaProblemas(this.value)"><option value="">Todos os veículos</option>${placas.map(p => `<option value="${p}" ${p === filtroPlacaProb ? 'selected' : ''}>${p}</option>`).join('')}</select>
       ${corpo || `<div class="card"><p class="lista-alertas-vazia"><i class="ph-fill ph-check-circle" style="color:var(--sem-verde); font-size:30px; display:block; margin:0 auto 6px;"></i>Nenhum problema nesta lista.</p></div>`}
@@ -1633,4 +1637,43 @@ async function editarPlanoPlaca(placa) {
         preConfirm: () => { let out = []; its.forEach((i, n) => { let v = lerCamposPlano(n, i); if (v) out.push({ i, v }); }); if (!out.length) { Swal.showValidationMessage('Escreva ao menos uma solução / plano de ação'); return false; } return out; } });
     if (!r.isConfirmed || !r.value) return;
     await gravarPlanos(r.value);
+}
+
+
+/* =========================================================
+   RELATÓRIOS EM PDF (iguais aos da logística) — gerados no servidor e salvos no Drive (ano > mês)
+   ========================================================= */
+async function abrirPdfGerado(dados, titulo, aviso) {
+    if (!navigator.onLine) { Swal.fire('Sem internet', 'Para gerar o PDF é preciso internet.', 'warning'); return; }
+    let janela = window.open('', '_blank');
+    if (janela) janela.document.write(`<p style="font-family:sans-serif;padding:20px">${aviso}</p>`);
+    Swal.fire({ title: titulo, html: 'Montando o PDF e salvando no Drive...', allowOutsideClick: false, didOpen: () => Swal.showLoading && Swal.showLoading() });
+    try {
+        let r = await chamarAPI(dados);
+        if (!r || !r.sucesso) throw new Error((r && r.erro) || 'Falha ao gerar');
+        Swal.close();
+        if (janela) janela.location.href = r.link_pdf;
+        else Swal.fire({ icon: 'success', title: 'PDF pronto', html: `Salvo em <b>${escHtml(r.pasta || '')}</b> como <b>${escHtml(r.nome || '')}</b>.<br><br><a href="${r.link_pdf}" target="_blank" style="font-weight:700">Abrir o PDF</a>`, confirmButtonColor: '#1a4d2e' });
+        mostrarToast(`<i class='ph ph-check-circle'></i> ${escHtml(r.nome || 'PDF')} salvo no Drive`, "#059669");
+    } catch (e) {
+        if (janela) janela.close();
+        let m = String((e && e.message) || e);
+        Swal.fire('Não foi possível gerar', escHtml(/não encontrada/.test(m) ? 'O Apps Script ainda está na versão antiga: cole os arquivos novos e publique uma Nova versão.' : m), 'error');
+    }
+}
+function gerarPdfProblemasApp() {
+    let lista = coletarProblemas(), vis = problemasFiltrados(lista);
+    if (!vis.length) { Swal.fire('Nada para gerar', 'Não há problemas nesta lista.', 'info'); return; }
+    let nomes = { abertos: 'Problemas abertos', alta: 'Prioridade alta', semplano: 'Sem plano de ação', atrasados: 'Planos atrasados', km: 'KM com erro', concluidos: 'Concluídos', todos: 'Todos' };
+    let dados = { acao: 'pdf_problemas', filtro: nomes[filtroProblemas] + (filtroPlacaProb ? ' · ' + filtroPlacaProb : ''),
+        resumo: { total: vis.length, alta: vis.filter(i => i.prioridade === 'Alta').length, veiculos: new Set(vis.map(i => i.placa)).size, semPlano: vis.filter(i => i.status === 'Sem plano').length, atrasados: vis.filter(i => i.atrasado).length },
+        pontos: pontosDeMelhoria(lista),
+        itens: vis.map(i => { let v = window.frota[i.placa] || {}, pl = i.plano || {};
+            return { placa: i.placa, modelo: v.modelo || '', motorista: nomeMotorista(v.motorista), categoria: i.categoria, titulo: i.titulo, detalhe: i.detalhe, prioridade: i.prioridade,
+                     plano: pl.plano_acao || '', data: pl.data || '', prazo: pl.prazo || '', status: i.status, atrasado: i.atrasado }; }) };
+    abrirPdfGerado(dados, 'Gerando PDF dos problemas...', 'Gerando o PDF dos problemas...');
+}
+function gerarPdfGerenteApp() {
+    let { sel } = calcPainelGestor();
+    abrirPdfGerado({ acao: 'pdf_gerente', mes: sel }, 'Gerando relatório do painel...', 'Gerando o relatório do Painel do Gerente...');
 }
