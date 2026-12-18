@@ -8,7 +8,7 @@ Nesta etapa: **Checklist** (liberado para todos os usuários da aba Usuarios).
 
 ## 1. Backend (Apps Script)
 1. Abra a planilha **Base_dados_logística_carros_e_motos** › Extensões › Apps Script.
-2. Crie quatro arquivos e cole: `apps-script/Codigo.gs`, `apps-script/PdfChecklist.gs`, `apps-script/Abastecimento.gs` e `apps-script/Painel.gs`.
+2. Crie cinco arquivos e cole: `apps-script/Codigo.gs`, `apps-script/PdfChecklist.gs`, `apps-script/Abastecimento.gs`, `apps-script/Painel.gs` e `apps-script/Historico.gs`.
    (Se o script NÃO for criado pela própria planilha, preencha `SPREADSHEET_ID` no topo do Codigo.gs.)
 3. Implantar › Nova implantação › **App da Web** · Executar como: **Eu** · Quem pode acessar: **Qualquer pessoa**.
 4. Autorize (Planilhas + Drive) e copie a URL que termina em `/exec`.
@@ -60,7 +60,7 @@ PDF: `pasta do veículo / ANO / MMAAAA / Checklist_PLACA_dd-mm-aaaa_HHhMM.pdf`, 
 - Veículo com "EV" ou "ELÉTRICO" no modelo não tem bloco de óleo.
 
 ## Ao atualizar o Apps Script
-Cole de novo **os quatro** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs e Painel.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v9).
+Cole de novo **os cinco** arquivos (Codigo.gs, PdfChecklist.gs, Abastecimento.gs, Painel.gs e Historico.gs) e crie uma **Nova versão** em Gerenciar implantações. O rodapé do app mostra a versão do servidor (cm-v10).
 
 ## Painel do Gestor
 Aparece só para quem tem **ADMIN** ou **GERENTE** na coluna `perfil` da aba Usuarios (o servidor também confere). Quem já estava logado precisa sair e entrar de novo para o botão aparecer.
@@ -77,3 +77,17 @@ Aba **Documentos**: `licenciamento_ano` e `ipva_ano` = ano do **último pago**. 
 1. **Respostas** (o app mostra a barra e espera só isto): grava a linha em Checklist_Respostas e atualiza KM, óleo, pneus etc. Leva poucos segundos.
 2. **Fotos e PDF** (segundo plano): completa a mesma linha (Foto Lateral, Foto Traseira, Link PDF), que fica como "Enviando..." / "Gerando PDF..." até terminar.
 Se a gravação passar de 1 minuto, o app libera a pessoa e termina em segundo plano (aviso no topo).
+
+## Histórico mensal (Historico_Motos e Historico_Carros)
+Guarda 1 linha por placa por mês com os dados de troca (Motos: kit relação, bateria, pneus dianteiro/traseiro; Carros: os 4 pneus).
+As colunas correspondentes nas abas Motos e Carros viram **fórmula** e mostram sempre o **último mês** do histórico.
+
+**Preparação (1 vez):** no editor do Apps Script, escolha a função `prepararHistorico` e clique em **Executar**. Ela:
+1. faz backup das abas (Backup_Motos_AAAAMMDD e Backup_Carros_AAAAMMDD);
+2. cria as abas de histórico e copia os dados atuais para o mês atual;
+3. troca as colunas da aba Motos/Carros pela fórmula (uma fórmula na linha 2 preenche a coluna toda);
+4. instala o gatilho do **dia 1º às 2h**, que copia a linha de cada placa para o mês novo.
+
+Rodar de novo não duplica nada. **Depois disso, não digite nessas colunas na aba Motos/Carros** (quebra a fórmula):
+edite a linha do **mês atual** no histórico, ou use a Ficha Técnica do app. O app (checklist e ficha) já grava no histórico sozinho.
+Para voltar um valor antigo: copie da linha do mês anterior para a do mês atual.
