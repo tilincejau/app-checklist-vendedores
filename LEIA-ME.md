@@ -83,10 +83,12 @@ Guarda 1 linha por placa por mês com os dados de troca (Motos: kit relação, b
 As colunas correspondentes nas abas Motos e Carros viram **fórmula** e mostram sempre o **último mês** do histórico.
 
 **Preparação (1 vez):** no editor do Apps Script, escolha a função `prepararHistorico` e clique em **Executar**. Ela:
-1. faz backup das abas (Backup_Motos_AAAAMMDD e Backup_Carros_AAAAMMDD);
+1. salva uma cópia da planilha na pasta de backup: `ANO/MM. <nome da planilha> - antes do histórico`;
 2. cria as abas de histórico e copia os dados atuais para o mês atual;
 3. troca as colunas da aba Motos/Carros pela fórmula (uma fórmula na linha 2 preenche a coluna toda);
-4. instala o gatilho do **dia 1º às 2h**, que copia a linha de cada placa para o mês novo.
+4. instala o gatilho do **dia 1º às 2h**, que (a) salva o **backup da planilha inteira** do mês que terminou na pasta do Drive (`2026/12. <nome da planilha>`) e (b) copia a linha de cada placa para o mês novo.
+
+Pasta de backup: `PASTA_BACKUP_ID` no topo do `Historico.gs` (hoje: https://drive.google.com/drive/folders/1LXgpIU6USY3J2UH-vAIha-SWFogEf_2P). A subpasta do ano é criada sozinha. O backup fica **fora** da planilha, para ela não crescer.
 
 Rodar de novo não duplica nada. **Depois disso, não digite nessas colunas na aba Motos/Carros** (quebra a fórmula):
 edite a linha do **mês atual** no histórico, ou use a Ficha Técnica do app. O app (checklist e ficha) já grava no histórico sozinho.
